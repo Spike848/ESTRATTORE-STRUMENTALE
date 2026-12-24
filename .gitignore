@@ -1,0 +1,15 @@
+# build e pacchetti
+build*/
+dist/
+.vs/
+*.user
+
+# troppo grandi per git: sono nello zip della release
+models/
+tools/
+
+# materiale di lavoro
+confronto/
+DESIGN.md
+docs/AIRWALK.md
+docs/*.png
