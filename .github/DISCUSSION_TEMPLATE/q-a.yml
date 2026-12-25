@@ -1,0 +1,40 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Prima di scrivere:** se resta musica nella voce, confronta le qualità con **Prova da 30 secondi**.
+        Quando una risposta risolve, segnala come risposta: aiuta chi arriva dopo.
+  - type: dropdown
+    id: argomento
+    attributes:
+      label: "Di cosa si tratta?"
+      options:
+        - "Qualità della separazione"
+        - "Velocità e scheda grafica"
+        - "Karaoke, eco e riverbero"
+        - "Link e formati dei file"
+        - "Installazione"
+        - "Altro"
+    validations:
+      required: true
+  - type: textarea
+    id: domanda
+    attributes:
+      label: "La tua domanda"
+      description: "Cosa vuoi ottenere e cosa succede invece? Non allegare canzoni protette da diritto d'autore."
+    validations:
+      required: true
+  - type: input
+    id: versione
+    attributes:
+      label: "Versione del programma"
+      placeholder: "1.0.0"
+    validations:
+      required: false
+  - type: input
+    id: scheda
+    attributes:
+      label: "Scheda grafica"
+      placeholder: "RTX 3060, 12 GB"
+    validations:
+      required: false

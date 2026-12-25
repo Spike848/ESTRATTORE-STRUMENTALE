@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "Hai una domanda?"
+    url: "https://github.com/Spike848/ESTRATTORE-STRUMENTALE/discussions/categories/q-a"
+    about: "Scrivila nelle Discussioni: la risposta resta utile anche agli altri."
