@@ -1,0 +1,68 @@
+name: "Segnala un problema"
+description: "Qualcosa non funziona in Estrattore Strumentale"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Prima di scrivere:** controlla di aver estratto tutto lo zip. Le cartelle `models` e `tools` devono restare accanto al programma.
+        Non allegare canzoni protette da diritto d'autore: bastano titolo, formato e durata.
+  - type: textarea
+    id: problema
+    attributes:
+      label: "Cosa succede?"
+      description: "Cosa hai fatto, cosa ti aspettavi e cosa è successo. Se compare un messaggio di errore, copialo. Uno screenshot aiuta."
+    validations:
+      required: true
+  - type: dropdown
+    id: qualita
+    attributes:
+      label: "Quale qualità hai scelto?"
+      options:
+        - "Massima Plus"
+        - "Massima qualità"
+        - "Alta"
+        - "Veloce"
+        - "Il problema non riguarda la separazione"
+    validations:
+      required: true
+  - type: checkboxes
+    id: opzioni
+    attributes:
+      label: "Opzioni attive"
+      options:
+        - label: "Karaoke"
+        - label: "Togli eco e riverbero"
+        - label: "Prova da 30 secondi"
+        - label: "Canzone presa da un link"
+  - type: input
+    id: brano
+    attributes:
+      label: "Formato e durata del brano"
+      placeholder: "MP3, 3:48"
+    validations:
+      required: false
+  - type: input
+    id: versione
+    attributes:
+      label: "Versione del programma"
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: scheda
+    attributes:
+      label: "Scheda grafica e memoria"
+      description: "Per Massima e Alta conviene avere almeno 8 GB liberi."
+      placeholder: "RTX 3060, 12 GB"
+    validations:
+      required: true
+  - type: dropdown
+    id: sistema
+    attributes:
+      label: "Sistema operativo"
+      options:
+        - "Windows 11"
+        - "Windows 10"
+    validations:
+      required: true
