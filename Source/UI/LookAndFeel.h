@@ -2,31 +2,32 @@
 
 #include <JuceHeader.h>
 
-// Tema "fuoco" basato sul logo di BACKQUALIZER: nero profondo, rosso, arancio, ambra.
+// Tema "sangue": nero quasi pieno, rosso sangue, osso. I nomi vecchi (fire*, violet) restano per non toccare ogni riga.
 namespace Palette
 {
     // contrasti pensati per la leggibilita' (testo secondario >= 7:1 sul fondo)
     // stile "terminale": nero, testo bianco, bordi sottili grigi, angoli vivi
-    const juce::Colour background   { 0xff0a0910 };
-    const juce::Colour panel        { 0xff15131d };
-    const juce::Colour panelLight   { 0xff201d2b };
-    const juce::Colour outline      { 0xff2f2a3e };
-    const juce::Colour violet       { 0xff9a5cff };   // viola delle onde e del master
+    const juce::Colour background   { 0xff0a0a0a };
+    const juce::Colour panel        { 0xff141313 };
+    const juce::Colour panelLight   { 0xff201d1d };
+    const juce::Colour outline      { 0xff302b2c };
+    const juce::Colour violet       { 0xffe0405a };   // rosso vivo: cio' che si misura e il master
     const juce::Colour text         { 0xffffffff };
     const juce::Colour textDim      { 0xffa0a0a0 };
-    const juce::Colour focus        { 0xffffd34d };   // anello di focus da tastiera
-    const juce::Colour accent       { 0xffff4d1a };   // arancio-rosso fuoco
-    const juce::Colour fireRed      { 0xffe8151b };
-    const juce::Colour fireOrange   { 0xffff7a1a };
-    const juce::Colour fireYellow   { 0xffffc21f };
-    const juce::Colour mute         { 0xffe5484d };   // rosso: traccia muta (diverso dall'arancio delle azioni)
+    const juce::Colour focus        { 0xffffd34d };   // anello di focus da tastiera: giallo, l'unico
+    const juce::Colour accent       { 0xffdc1f3a };   // rosso sangue
+    const juce::Colour fireRed      { 0xffb8182f };
+    const juce::Colour fireOrange   { 0xfff4475f };
+    const juce::Colour fireYellow   { 0xffff93ae };
+    const juce::Colour warning      { 0xffffc21f };   // avvisi: ambra, per non confonderli con il tema
+    const juce::Colour mute         { 0xffff8a1e };   // arancio: traccia muta o errore, si stacca dal rosso del tema
     const juce::Colour solo         { 0xfff5c400 };   // giallo: solo
     const juce::Colour danger       { 0xffff2020 };
 
     inline juce::Colour trackColour (int i)
     {
-        static const juce::uint32 cols[] = { 0xffe8151b, 0xffff7a1a, 0xffffc21f, 0xffff4d1a,
-                                             0xffb3121a, 0xffffa040, 0xffd4321e, 0xffffde59 };
+        static const juce::uint32 cols[] = { 0xffdc1f3a, 0xffff93ae, 0xfffff3ec, 0xfff4475f,
+                                             0xff94142b, 0xffd28995, 0xffb8182f, 0xffffc4cf };
         return juce::Colour (cols[(size_t) juce::jmax (0, i) % std::size (cols)]);
     }
 
@@ -46,10 +47,10 @@ namespace Ui
     // un solo sistema di misure per la finestra principale: margini, raggi, bordi a riposo
     constexpr float panelRadius = 12.0f, controlRadius = 7.0f;
     inline juce::Colour hairline (float a = 0.075f)              { return juce::Colours::white.withAlpha (a); }
-    inline juce::Colour controlFill()                            { return juce::Colour (0xff231f2e); }
+    inline juce::Colour controlFill()                            { return juce::Colour (0xff252222); }
 
     /** Pannello a riposo: superficie scura e bordo sottile neutro (l'alone resta alle cose attive). */
-    inline void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour top = juce::Colour (0xf0191623), juce::Colour bottom = juce::Colour (0xf00f0d16))
+    inline void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour top = juce::Colour (0xf01c1919), juce::Colour bottom = juce::Colour (0xf0110f0f))
     {
         g.setGradientFill (juce::ColourGradient (top, 0.0f, r.getY(), bottom, 0.0f, r.getBottom(), false));
         g.fillRoundedRectangle (r, panelRadius);
@@ -268,7 +269,7 @@ public:
         setColour (juce::ComboBox::arrowColourId, Palette::textDim);
         setColour (juce::Slider::trackColourId, Palette::textDim);
         setColour (juce::Slider::backgroundColourId, juce::Colour (0xff050304));
-        setColour (juce::Slider::thumbColourId, juce::Colour (0xfff5e9df));
+        setColour (juce::Slider::thumbColourId, juce::Colour (0xfffff3ec));
         setColour (juce::Slider::rotarySliderFillColourId, Palette::text);
         setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff050304));
         setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
@@ -363,7 +364,7 @@ public:
             p.startNewSubPath (tick.getX() + box * 0.24f, tick.getCentreY());
             p.lineTo (tick.getX() + box * 0.43f, tick.getBottom() - box * 0.27f);
             p.lineTo (tick.getRight() - box * 0.22f, tick.getY() + box * 0.27f);
-            g.setColour (juce::Colour (0xff140d0b));
+            g.setColour (juce::Colour (0xff120d0e));
             g.strokePath (p, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
         g.setColour (b.findColour (juce::ToggleButton::textColourId).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.45f));
@@ -441,7 +442,7 @@ public:
                                      int, int, const juce::Image* icon, bool) override
     {
         const auto b = juce::Rectangle<float> (0.0f, 0.0f, (float) width, (float) height);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff15121f), 0.0f, 0.0f, juce::Colour (0xff0d0b14), 0.0f, (float) height, false));
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff181516), 0.0f, 0.0f, juce::Colour (0xff0f0d0e), 0.0f, (float) height, false));
         g.fillRect (b);
         g.setGradientFill (juce::ColourGradient (Palette::violet.withAlpha (0.28f), (float) width * 0.8f, 0.0f, Palette::violet.withAlpha (0.0f), (float) width * 0.45f, (float) height * 2.0f, true));
         g.fillRect (b);
@@ -554,7 +555,7 @@ public:
             // azione principale: fuoco pieno, senza riflessi
             const float br = down ? -0.1f : (hot ? 0.18f : 0.0f);
             auto tone = [br] (juce::Colour c) { return br < 0.0f ? c.darker (-br) : c.brighter (br); };
-            juce::ColourGradient fg (tone (juce::Colour (0xffffb02a)), r.getX(), r.getY(), tone (juce::Colour (0xffff5a1f)), r.getRight(), r.getBottom(), false);
+            juce::ColourGradient fg (tone (juce::Colour (0xffdc1f3a)), r.getX(), r.getY(), tone (juce::Colour (0xffa8152b)), r.getRight(), r.getBottom(), false);
             g.setGradientFill (fg);
             g.fillRoundedRectangle (r, radius);
         }
@@ -756,7 +757,7 @@ public:
                 g.setColour (Palette::fireOrange.withAlpha (0.25f));
                 g.fillRoundedRectangle (thumb.expanded (4.0f, 3.0f), 6.0f);
             }
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffeeebf2), thumb.getX(), thumb.getY(), juce::Colour (0xffa29dac), thumb.getX(), thumb.getBottom(), false));
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffefeeee), thumb.getX(), thumb.getY(), juce::Colour (0xffa6a3a3), thumb.getX(), thumb.getBottom(), false));
             g.fillRoundedRectangle (thumb, 3.0f);
             g.setColour (juce::Colours::black.withAlpha (0.5f));
             g.drawRoundedRectangle (thumb, 3.0f, 1.0f);
@@ -834,7 +835,7 @@ public:
 
         auto knobR = radius - lw - 3.0f;
         auto kb = juce::Rectangle<float> (knobR * 2.0f, knobR * 2.0f).withCentre (centre);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a353d), kb.getX(), kb.getY(), juce::Colour (0xff141216), kb.getRight(), kb.getBottom(), false));
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff353434), kb.getX(), kb.getY(), juce::Colour (0xff131212), kb.getRight(), kb.getBottom(), false));
         g.fillEllipse (kb);
         g.setColour (juce::Colours::white.withAlpha (0.10f));
         g.drawEllipse (kb.reduced (0.5f), 1.0f);
@@ -871,7 +872,7 @@ public:
         auto r = juce::Rectangle<int> (0, 0, width, height).toFloat().reduced (0.5f);
         const bool hot = box.isMouseOver (true) && box.isEnabled();
         const float rad = juce::jmin (Ui::controlRadius, r.getHeight() * 0.34f);
-        glossyFill (g, r, rad, juce::Colour (0xff14121b).withMultipliedAlpha (box.isEnabled() ? 1.0f : 0.6f), hot, false);
+        glossyFill (g, r, rad, juce::Colour (0xff161414).withMultipliedAlpha (box.isEnabled() ? 1.0f : 0.6f), hot, false);
         g.setColour (hot ? Palette::fireOrange.withAlpha (0.8f) : Ui::hairline (0.11f));
         g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
         if (box.hasKeyboardFocus (true))

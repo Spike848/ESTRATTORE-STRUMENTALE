@@ -1,0 +1,343 @@
+namespace suono.sangue
+
+// Liquid blood and a beating heart, in cells: a film along the top, drops that swell, stretch and fall, and a heart
+// they melt into. The caller owns the state and scales the picture up; nothing here remembers anything.
+//
+// state: 32 numbers, then the film's height and speed (width each), then DROPS drops of 8 numbers.
+//   set by the caller: 0 seed · 1 level 0..1 · 2 heart x · 3 heart y · 4 heart size (0 none) · 5 film (0 none)
+//                      6 drops a second at rest · 7 pointer x · 8 pointer y (negative: away) · 9 floor (0 none)
+//                      10 heartbeats a minute at rest
+//   kept here:         16 time · 17 beat 0..1 · 18 pulse now · 19 smoothed level · 20 drops owed · 21 seed now
+// drop: x · y · speed x · speed y · radius · mode (0 none, 1 hanging, 2 falling, 3 spray) · tail · final radius
+
+const HEAD: u64 = 32u64
+const DROPS: u64 = 28u64
+const EACH: u64 = 8u64
+
+/// How long `state` must be for a picture `width` cells wide.
+@export("sangue_stato")
+@overflow(wrap)
+pub fn stato(width: u64) -> u64 { HEAD + 2u64 * width + DROPS * EACH }
+
+/// A bump: 1 at 0, 0 from 1 on.
+@inline(always)
+priv fn bump(x: f32) -> f32 {
+    let a = 1.0f32 - x * x
+    if a > 0.0f32 { a * a } else { 0.0f32 }
+}
+
+/// The next random number, 0 to 1.
+@overflow(wrap)
+priv fn chance(mut s: [f32]) -> f32 {
+    let n = (s[21].to_u64() * 1103u64 + 12345u64) % 8388593u64
+    s[21] = n.to_f32()
+    n.to_f32() / 8388593.0f32
+}
+
+/// Puts a drop in the first free place; the smallest makes room for none.
+@overflow(wrap)
+priv fn add(mut s: [f32], base: u64, x: f32, y: f32, vx: f32, vy: f32, r: f32, mode: f32, last: f32) {
+    let i: u64 = 0u64
+    while i < DROPS {
+        let d = base + i * EACH
+        if s[d + 5u64] == 0.0f32 {
+            s[d] = x
+            s[d + 1u64] = y
+            s[d + 2u64] = vx
+            s[d + 3u64] = vy
+            s[d + 4u64] = r
+            s[d + 5u64] = mode
+            s[d + 6u64] = 0.0f32
+            s[d + 7u64] = last
+            return
+        }
+        i = i + 1u64
+    }
+}
+
+/// A splash of `many` small drops at x, y (a click).
+@export("sangue_schizzo")
+@overflow(wrap)
+pub fn schizzo(mut s: [f32], width: u64, x: f32, y: f32, many: u32, force: f32) -> u32 {
+    if s.len() != stato(width) { return 0u32 }
+    let base = HEAD + 2u64 * width
+    for _ in 0u32..many {
+        let a = chance(mut s) * 6.2831853f32
+        let v = force * (0.35f32 + 0.65f32 * chance(mut s))
+        let r = 0.9f32 + 1.3f32 * chance(mut s)
+        add(mut s, base, x, y, std.f32.cos(a) * v, std.f32.sin(a) * v - force * 0.45f32, r, 3.0f32, r)
+    }
+    1u32
+}
+
+/// One step of `dt` seconds.
+@export("sangue_passo")
+@overflow(wrap)
+pub fn passo(mut s: [f32], width: u64, height: u64, dt: f32) -> u32 {
+    if width < 8u64 || s.len() != stato(width) || !(dt >= 0.0f32) || dt > 0.25f32 { return 0u32 }
+    let w = width.to_f32()
+    let h = height.to_f32()
+    let base = HEAD + 2u64 * width
+    if s[21] == 0.0f32 { s[21] = std.num.max(s[0], 1.0f32) }
+    s[16] = s[16] + dt
+    if s[16] > 6283.1853f32 { s[16] = s[16] - 6283.1853f32 }
+    let time = s[16]
+    let want = std.f32.clamp(s[1], 0.0f32, 1.0f32)
+    let quick = std.num.min(1.0f32, dt * (if want > s[19] { 14.0f32 } else { 3.0f32 }))
+    s[19] = s[19] + (want - s[19]) * quick
+    let level = s[19]
+
+    // The heart: lub, then a softer dub; faster the louder it is.
+    let before = s[17]
+    let phase = before + dt * (s[10] + 80.0f32 * level) / 60.0f32
+    let struck = phase >= 1.0f32
+    if struck { phase = phase - std.f32.floor(phase) }
+    s[17] = phase
+    s[18] = bump((phase - 0.10f32) / 0.10f32) + 0.55f32 * bump((phase - 0.32f32) / 0.11f32)
+    if struck && s[4] > 0.0f32 && chance(mut s) < 0.25f32 + level {
+        let r = s[4] * (0.07f32 + 0.05f32 * chance(mut s))
+        add(mut s, base, s[2] + (chance(mut s) - 0.5f32) * s[4] * 0.12f32, s[3] + s[4] * 0.50f32, 0.0f32, 1.0f32, 0.4f32, 1.0f32, std.num.max(1.2f32, r))
+    }
+
+    // The film: each column a spring towards its own slow wave, pulled along by its neighbours.
+    let film = s[5]
+    if film > 0.0f32 {
+        let hs = HEAD
+        let vs = HEAD + width
+        let swell = film * (1.0f32 + 0.35f32 * level + 0.12f32 * s[18])
+        let k: u64 = 0u64
+        while k < width {
+            let x = k.to_f32()
+            let wave = 0.55f32 + 0.25f32 * std.f32.sin(x * 0.071f32 + time * 0.31f32) + 0.20f32 * std.f32.sin(x * 0.163f32 - time * 0.23f32 + 1.7f32)
+            // Long runs here and there, slowly growing and drawing back.
+            let run = std.num.max(0.0f32, std.f32.sin(x * 0.118f32 + 2.1f32 * std.f32.sin(x * 0.037f32 + s[0]) + time * 0.02f32))
+            let r2 = run * run
+            let r4 = r2 * r2
+            let long = r4 * r4 * r2 * (1.5f32 + 1.5f32 * std.f32.sin(x * 0.029f32 + time * 0.17f32 + s[0]))
+            let goal = swell * (wave + long)
+            if s[8] >= 0.0f32 && s[8] < film * 7.0f32 { goal = goal + film * 1.3f32 * bump((x - s[7]) / 13.0f32) }
+            let here = s[hs + k]
+            let left = if k > 0u64 { s[hs + k - 1u64] } else { here }
+            let right = if k + 1u64 < width { s[hs + k + 1u64] } else { here }
+            let v = s[vs + k] + dt * (26.0f32 * (goal - here) + 150.0f32 * (left + right - 2.0f32 * here))
+            s[vs + k] = v * (1.0f32 - std.num.min(1.0f32, 3.2f32 * dt))
+            k = k + 1u64
+        }
+        k = 0u64
+        while k < width {
+            s[hs + k] = std.f32.clamp(s[hs + k] + s[vs + k] * dt, 0.0f32, film * 6.0f32)
+            k = k + 1u64
+        }
+        s[20] = s[20] + dt * s[6] * (1.0f32 + 5.0f32 * level)
+        if s[20] >= 1.0f32 {
+            s[20] = 0.6f32 * chance(mut s)
+            // Mostly from where the liquid hangs lowest.
+            let x = 3.0f32 + chance(mut s) * (w - 6.0f32)
+            for _ in 0u32..5u32 {
+                let other = 3.0f32 + chance(mut s) * (w - 6.0f32)
+                if s[hs + std.num.min(other.to_u64(), width - 1u64)] > s[hs + std.num.min(x.to_u64(), width - 1u64)] { x = other }
+            }
+            let r = 1.5f32 + 2.1f32 * chance(mut s) * chance(mut s) + 0.8f32 * level
+            add(mut s, base, x, s[hs + std.num.min(x.to_u64(), width - 1u64)], 0.0f32, 0.0f32, 0.5f32, 1.0f32, r)
+        }
+    }
+
+    let i: u64 = 0u64
+    while i < DROPS {
+        let d = base + i * EACH
+        let mode = s[d + 5u64]
+        if mode == 1.0f32 {
+            // Swelling where it hangs, sinking as it gets heavy.
+            let last = s[d + 7u64]
+            s[d + 4u64] = s[d + 4u64] + dt * last * 0.75f32
+            let full = s[d + 4u64] / last
+            s[d + 1u64] = s[d + 1u64] + dt * (0.8f32 + 5.0f32 * full * full)
+            s[d + 6u64] = s[d + 6u64] + dt * (0.8f32 + 5.0f32 * full * full)
+            if full >= 1.0f32 { s[d + 5u64] = 2.0f32; s[d + 3u64] = 6.0f32 }
+        } else if mode > 1.0f32 {
+            s[d + 3u64] = s[d + 3u64] + dt * (if mode == 2.0f32 { 95.0f32 } else { 150.0f32 })
+            s[d] = s[d] + s[d + 2u64] * dt
+            s[d + 1u64] = s[d + 1u64] + s[d + 3u64] * dt
+            let r = s[d + 4u64]
+            let goal = if mode == 2.0f32 { r * (1.6f32 + std.num.min(3.4f32, s[d + 3u64] * 0.035f32)) } else { r }
+            s[d + 6u64] = s[d + 6u64] + (goal - s[d + 6u64]) * std.num.min(1.0f32, dt * 9.0f32)
+            if mode == 3.0f32 { s[d + 4u64] = r - dt * 1.9f32 }
+            let floor = s[9]
+            if mode == 2.0f32 && floor > 0.0f32 && s[d + 1u64] >= floor {
+                let x = s[d]
+                s[d + 5u64] = 0.0f32
+                for _ in 0u32..3u32 { add(mut s, base, x, floor - 1.0f32, (chance(mut s) - 0.5f32) * 44.0f32, -16.0f32 - 26.0f32 * chance(mut s), r * 0.45f32 + 0.4f32, 3.0f32, r) }
+            } else if s[d + 1u64] > h + s[d + 6u64] + 4.0f32 || s[d + 4u64] < 0.45f32 || s[d] < -8.0f32 || s[d] > w + 8.0f32 {
+                s[d + 5u64] = 0.0f32
+            }
+        }
+        i = i + 1u64
+    }
+    1u32
+}
+
+@inline(always)
+priv fn all(x: f32) -> simd<f32, 8> { std.simd.f32x8.splat(x) }
+@inline(always)
+priv fn at(x: [f32], i: u64) -> simd<f32, 8> { std.simd.f32x8.load_slice(x, i) }
+
+/// The thresholds of an 8 x 4 ordered dither, a row of eight for each of four rows.
+const DITHER: [f32; 32] = [
+    0.015625f32, 0.515625f32, 0.140625f32, 0.640625f32, 0.046875f32, 0.546875f32, 0.171875f32, 0.671875f32,
+    0.765625f32, 0.265625f32, 0.890625f32, 0.390625f32, 0.796875f32, 0.296875f32, 0.921875f32, 0.421875f32,
+    0.203125f32, 0.703125f32, 0.078125f32, 0.578125f32, 0.234375f32, 0.734375f32, 0.109375f32, 0.609375f32,
+    0.953125f32, 0.453125f32, 0.828125f32, 0.328125f32, 0.984375f32, 0.484375f32, 0.859375f32, 0.359375f32,
+]
+
+/// Draws the state: `out` gets width x height colours 0xAARRGGBB, clear or solid. `width` is a multiple of 8 and
+/// `room` holds twice (width + 16) x (height + 2) numbers.
+@export("sangue_dipingi")
+@overflow(wrap)
+pub fn dipingi(s: [f32], width: u64, height: u64, mut room: [f32], mut out: [u32]) -> u32 {
+    if width < 8u64 || width % 8u64 != 0u64 || height == 0u64 { return 0u32 }
+    let wide = width + 16u64
+    if s.len() != stato(width) || room.len() != 2u64 * wide * (height + 2u64) || out.len() != width * height { return 0u32 }
+    let base = HEAD + 2u64 * width
+    let ramp = [0.0f32, 1.0f32, 2.0f32, 3.0f32, 4.0f32, 5.0f32, 6.0f32, 7.0f32]
+    let steps = std.simd.f32x8.from_array(ramp)
+    let zero = all(0.0f32)
+    let one = all(1.0f32)
+    // Its second half is how much taller than a drop the liquid stands there: the heart is a big round thing.
+    let half = wide * (height + 2u64)
+    for k in 0u64..half { room[k] = 0.0f32 }
+    for k in half..2u64 * half { room[k] = 1.0f32 }
+
+    // How thick the liquid is over each cell: 1 is its edge.
+    let film = s[5]
+    let y: u64 = 0u64
+    while y < height {
+        let row = (y + 1u64) * wide + 8u64
+        let fy = y.to_f32() + 0.5f32
+        if film > 0.0f32 && fy < film * 12.0f32 {
+            let x: u64 = 0u64
+            while x < width {
+                let q = at(s, HEAD + x) / all(fy)
+                std.simd.f32x8.store_slice(q * q, mut room, row + x)
+                x = x + 8u64
+            }
+        }
+        if s[4] > 0.0f32 { heart(s, fy, width, steps, mut room, row, half) }
+        y = y + 1u64
+    }
+    let i: u64 = 0u64
+    while i < DROPS {
+        let d = base + i * EACH
+        if s[d + 5u64] > 0.0f32 { drop(s[d..d + EACH], width, height, wide, steps, mut room) }
+        i = i + 1u64
+    }
+
+    // From thickness to a rounded height, whose slope takes the light.
+    let k: u64 = 0u64
+    while k + 8u64 <= half {
+        let f = at(room, k)
+        let t = std.simd.f32x8.max(zero, one - one / std.simd.f32x8.max(f, all(0.001f32)))
+        std.simd.f32x8.store_slice(std.simd.f32x8.sqrt(t) * at(room, half + k), mut room, k)
+        k = k + 8u64
+    }
+    let glow = s[18] * 0.10f32 + s[19] * 0.08f32
+    y = 0u64
+    while y < height {
+        let row = (y + 1u64) * wide + 8u64
+        let grain = std.simd.f32x8.load_slice(DITHER[..], (y % 4u64) * 8u64)
+        // The top row has the film above it, not air.
+        let up = if y == 0u64 && film > 0.0f32 { row } else { row - wide }
+        let down = if y + 1u64 == height { row } else { row + wide }
+        let x: u64 = 0u64
+        while x < width {
+            let z = at(room, row + x)
+            let nx = (at(room, row + x - 1u64) - at(room, row + x + 1u64)) * all(3.2f32)
+            let ny = (at(room, up + x) - at(room, down + x)) * all(3.2f32)
+            let size = one / std.simd.f32x8.sqrt(nx * nx + ny * ny + one)
+            // Light from the upper left, and a small hard shine.
+            let lit = (all(0.62f32) - nx * all(0.46f32) - ny * all(0.63f32)) * size
+            let a = std.simd.f32x8.max(zero, lit)
+            let b = a * a
+            let c = b * b
+            let shine = c * c * c * c
+            let tone = all(0.10f32 + glow) + a * all(0.62f32) + shine * all(1.25f32) + std.simd.f32x8.min(z, one) * all(0.10f32) + (grain - all(0.5f32)) * all(0.20f32)
+            let ink = std.simd.u32x8.splat(0xff2a0710u32)
+            ink = std.simd.u32x8.select(tone > all(0.18f32), std.simd.u32x8.splat(0xff560f20u32), ink)
+            ink = std.simd.u32x8.select(tone > all(0.33f32), std.simd.u32x8.splat(0xff94142bu32), ink)
+            ink = std.simd.u32x8.select(tone > all(0.50f32), std.simd.u32x8.splat(0xffc41a35u32), ink)
+            ink = std.simd.u32x8.select(tone > all(0.66f32), std.simd.u32x8.splat(0xffdc1f3au32), ink)
+            ink = std.simd.u32x8.select(tone > all(0.92f32), std.simd.u32x8.splat(0xfff4475fu32), ink)
+            ink = std.simd.u32x8.select(tone > all(1.18f32), std.simd.u32x8.splat(0xffff93aeu32), ink)
+            ink = std.simd.u32x8.select(tone > all(1.42f32), std.simd.u32x8.splat(0xfffff3ecu32), ink)
+            std.simd.u32x8.store_slice(std.simd.u32x8.select(z > all(0.02f32), ink, std.simd.u32x8.splat(0u32)), mut out, y * width + x)
+            x = x + 8u64
+        }
+        y = y + 1u64
+    }
+    1u32
+}
+
+/// One row of the heart: its distance (Inigo Quilez's formula for the shape) turned into thickness.
+@inline(always)
+@overflow(wrap)
+priv fn heart(s: [f32], fy: f32, width: u64, steps: simd<f32, 8>, mut room: [f32], row: u64, half: u64) {
+    let size = s[4] * (1.0f32 + 0.13f32 * s[18] + 0.10f32 * s[19])
+    let py = 0.56f32 - (fy - s[3]) / size
+    if py < -0.75f32 || py > 1.9f32 { return }
+    let y = all(py)
+    let zero = all(0.0f32)
+    let x: u64 = 0u64
+    while x < width {
+        let px = std.simd.f32x8.abs((all(x.to_f32() + 0.5f32 - s[2]) + steps) / all(size))
+        let ax = px - all(0.25f32)
+        let ay = y - all(0.75f32)
+        let lobe = std.simd.f32x8.sqrt(ax * ax + ay * ay) - all(0.35355339f32)
+        let bx = px
+        let by = y - all(1.0f32)
+        let m = std.simd.f32x8.max(px + y, zero) * all(0.5f32)
+        let cx = px - m
+        let cy = y - m
+        let side = std.simd.f32x8.sqrt(std.simd.f32x8.min(bx * bx + by * by, cx * cx + cy * cy))
+        let low = std.simd.f32x8.select(px > y, side, zero - side)
+        let far = std.simd.f32x8.select(px + y > all(1.0f32), lobe, low)
+        // 1 at the edge, more inside, dying off quickly outside.
+        let q = all(0.42f32) / std.simd.f32x8.max(all(0.42f32) + far, all(0.05f32))
+        std.simd.f32x8.store_slice(at(room, row + x) + std.simd.f32x8.select(far > all(0.30f32), zero, q * q), mut room, row + x)
+        let deep = std.simd.f32x8.min(std.simd.f32x8.max(zero - far, zero) * all(6.0f32), all(1.0f32))
+        std.simd.f32x8.store_slice(all(1.0f32) + deep * all(std.num.max(0.0f32, size * 0.115f32 - 1.0f32)), mut room, half + row + x)
+        x = x + 8u64
+    }
+}
+
+/// A drop, round below and drawn out to a point above.
+@inline(always)
+@overflow(wrap)
+priv fn drop(d: [f32], width: u64, height: u64, wide: u64, steps: simd<f32, 8>, mut room: [f32]) {
+    let r = d[4]
+    let tail = std.num.max(d[6], 0.1f32)
+    let reach = r * 3.0f32 + 1.0f32
+    let top = std.f32.clamp(d[1] - tail - 1.0f32, 0.0f32, height.to_f32()).to_u64()
+    let end = std.f32.clamp(d[1] + reach + 1.0f32, 0.0f32, height.to_f32()).to_u64()
+    let from = std.f32.clamp(d[0] - reach, 0.0f32, width.to_f32()).to_u64() / 8u64 * 8u64
+    let to = std.f32.clamp(d[0] + reach + 1.0f32, 0.0f32, width.to_f32()).to_u64()
+    let y = top
+    while y < end {
+        let dy = y.to_f32() + 0.5f32 - d[1]
+        let rr = r
+        let below = dy * dy
+        if dy < 0.0f32 {
+            let t = std.num.max(0.0f32, 1.0f32 + dy / (tail + r))
+            // Round near the drop, thin along the tail.
+            rr = r * std.num.max(t * t * (0.35f32 + 0.65f32 * t), std.f32.sqrt(std.num.max(0.0f32, 1.0f32 - below / (r * r))))
+            below = 0.0f32
+        }
+        let x = from
+        while x < to {
+            let dx = all(x.to_f32() + 0.5f32 - d[0]) + steps
+            let q = all(rr * rr) / (dx * dx + all(below + 0.05f32))
+            let i = (y + 1u64) * wide + 8u64 + x
+            std.simd.f32x8.store_slice(at(room, i) + q * q, mut room, i)
+            x = x + 8u64
+        }
+        y = y + 1u64
+    }
+}

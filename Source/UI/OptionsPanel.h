@@ -212,7 +212,7 @@ private:
         if (singleText.isNotEmpty()) caption (g, singleText, singleArea);
         if (rangeText.isNotEmpty())
         {
-            g.setColour (rangeIsError ? Palette::mute.brighter (0.35f) : Palette::fireYellow.withAlpha (0.85f));
+            g.setColour (rangeIsError ? Palette::mute.brighter (0.35f) : Palette::warning.withAlpha (0.85f));
             g.setFont (font (12.0f));
             g.drawText (rangeText, rangeArea, Justification::centredLeft, true);
         }

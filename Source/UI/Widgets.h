@@ -1,6 +1,7 @@
 #pragma once
 #include "../Core/Types.h"
 #include "LookAndFeel.h"
+#include "Sangue.h"
 #include "SecondaryLook.h"
 #include "StemPlayer.h"
 
@@ -134,7 +135,7 @@ public:
     void paint (Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat();
-        g.setColour (Colour (0xff14121b));
+        g.setColour (Colour (0xff161414));
         g.fillRoundedRectangle (r, Ui::controlRadius);
         g.setColour (Ui::hairline (0.11f));
         g.drawRoundedRectangle (r.reduced (0.5f), Ui::controlRadius, 1.0f);
@@ -158,7 +159,7 @@ private:
             const bool on = getToggleState();
             if (on || ((over || down) && isEnabled()))
             {
-                g.setColour (on ? Palette::violet.withMultipliedBrightness (isEnabled() ? 0.85f : 0.45f) : Colours::white.withAlpha (0.08f));
+                g.setColour (on ? Sangue::deep.withMultipliedBrightness (isEnabled() ? 1.0f : 0.6f) : Colours::white.withAlpha (0.08f));
                 g.fillRoundedRectangle (r, Ui::controlRadius - 2.0f);
             }
             g.setColour ((on ? Palette::text : Palette::textDim.brighter (0.2f)).withMultipliedAlpha (isEnabled() ? 1.0f : 0.45f));
@@ -223,23 +224,26 @@ class DropZone : public Button
 {
 public:
     DropZone() : Button ("Aggiungi canzoni") { setMouseCursor (MouseCursor::PointingHandCursor); }
-    void setHighlighted (bool h) { if (h != highlighted) { highlighted = h; repaint(); } }
+    void setHighlighted (bool h) { if (h != highlighted) { highlighted = h; vein.excite (h ? 1.0f : base); if (h) vein.splash (heart(), 14, 130.0f); repaint(); } }
+    void excite (float amount) { base = amount; if (! highlighted) vein.excite (amount); }
+    void resized() override
+    {
+        const bool roomy = getHeight() > 100;
+        vein.set (roomy ? getLocalBounds() : Rectangle<int>(), { .film = 11.0f, .drops = 1.6f, .heart = heart(), .size = 56.0f });
+    }
 
     void paintButton (Graphics& g, bool over, bool down) override
     {
         const auto r = getLocalBounds().toFloat().reduced (0.5f);
         const bool hot = over || highlighted;
-        Ui::drawPanel (g, r, Colour (0xe6161222), Colour (0xe60c0a13));
+        Ui::drawPanel (g, r, Colour (0xe61a1617), Colour (0xe60e0c0d));
         if (r.getHeight() > 100.0f)
         {
-            static const Image logo = ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
             Graphics::ScopedSaveState ss (g);
             Path clip;
             clip.addRoundedRectangle (r, Ui::panelRadius);
             g.reduceClipRegion (clip);
-            g.setOpacity (0.07f);
-            g.drawImage (logo, r.withSizeKeepingCentre (r.getWidth(), r.getHeight() * 1.9f), RectanglePlacement::centred);
-            g.setOpacity (1.0f);
+            vein.paint (g);
         }
         if (hot)
         {
@@ -268,7 +272,7 @@ public:
         else
         {
             auto box = r.withSizeKeepingCentre (r.getWidth() - 40.0f, 96.0f);
-            disc (g, box.removeFromTop (44.0f).withSizeKeepingCentre (44.0f, 44.0f), hot);
+            box.removeFromTop (44.0f);   // qui batte il cuore
             box.removeFromTop (8.0f);
             g.setColour (Palette::text);
             g.setFont (font (17.0f, true));
@@ -281,6 +285,9 @@ public:
     }
 
 private:
+    Sangue::Vita vein { *this };
+    float base = 0.0f;
+    Point<float> heart() const { return { (float) getWidth() * 0.5f, (float) getHeight() * 0.5f - 26.0f }; }
     static void disc (Graphics& g, Rectangle<float> r, bool hot)
     {
         g.setColour (hot ? Palette::fireOrange : Palette::fireOrange.withAlpha (0.16f));
@@ -291,7 +298,7 @@ private:
 };
 
 //==============================================================================
-/** Meter verticale a segmenti con scala in dB: giallo in basso, arancio, rosso in alto. */
+/** Meter verticale a segmenti con scala in dB: sangue scuro in basso, rosso, osso in alto. */
 class SegmentMeter : public Component, public SettableTooltipClient
 {
 public:
@@ -315,7 +322,7 @@ public:
     void paint (Graphics& g) override
     {
         auto all = bars();
-        g.setColour (Colour (0xe6060509));
+        g.setColour (Colour (0xe6070606));
         g.fillRoundedRectangle (all.toFloat().expanded (2.0f), 3.0f);
         g.setColour (Colours::white.withAlpha (0.06f));
         g.drawRoundedRectangle (all.toFloat().expanded (2.0f), 3.0f, 1.0f);
@@ -323,8 +330,8 @@ public:
         for (int i = 0; i < count; ++i)
         {
             const float t = (float) i / (float) jmax (1, count - 1);
-            const auto c = t < 0.7f ? Palette::fireYellow.interpolatedWith (Palette::fireOrange, t / 0.7f)
-                                    : Palette::fireOrange.interpolatedWith (Palette::fireRed, (t - 0.7f) / 0.3f);
+            const auto c = t < 0.75f ? Sangue::deep.interpolatedWith (Sangue::blood, t / 0.75f)
+                                     : Sangue::kick.interpolatedWith (Sangue::bone, (t - 0.75f) / 0.25f);
             const int y = all.getBottom() - (i + 1) * step + 1;
             for (int ch = 0; ch < 2; ++ch)
             {
@@ -389,7 +396,7 @@ public:
     void paint (Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat();
-        g.setColour (Colour (0xcc08070c));
+        g.setColour (Colour (0xcc090808));
         g.fillRoundedRectangle (r, 8.0f);
         g.setColour (hasKeyboardFocus (false) ? Palette::focus.withAlpha (0.85f) : Ui::hairline (0.08f));
         g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, hasKeyboardFocus (false) ? 2.0f : 1.0f);
@@ -453,7 +460,7 @@ public:
             g.setColour (Colours::white.withAlpha (0.35f));
             g.fillRect (Rectangle<float> (hoverX, wave.getY(), 1.0f, wave.getHeight()));
             const auto box = Rectangle<float> (46.0f, 18.0f).withCentre ({ jlimit (r.getX() + 26.0f, r.getRight() - 26.0f, hoverX), wave.getY() + 11.0f });
-            g.setColour (Colour (0xf01f1b2a));
+            g.setColour (Colour (0xf0211e1f));
             g.fillRoundedRectangle (box, 4.0f);
             g.setColour (Palette::text);
             g.setFont (font (12.0f));
@@ -497,7 +504,7 @@ public:
         switch (stem)
         {
             case StemPlayer::vocals:         return { Palette::fireYellow, Palette::fireOrange };
-            case StemPlayer::instrumental:   return { Palette::violet, Colour (0xffc77dff) };
+            case StemPlayer::instrumental:   return { Palette::violet, Colour (0xffdba1ab) };
             case StemPlayer::vocalsWithEcho: return { Palette::fireOrange, Palette::fireRed };
             default:                         return { Palette::fireOrange, Palette::violet };
         }

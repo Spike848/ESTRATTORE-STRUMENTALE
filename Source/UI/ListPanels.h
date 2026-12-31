@@ -86,7 +86,7 @@ public:
         g.setFont (font (14.0f, true));
         g.drawText (title(), top, Justification::centredLeft, true);
         g.setColour (job.state == JobState::failed ? Palette::mute.brighter (0.35f)
-                     : job.state == JobState::done && job.warning.isNotEmpty() ? Palette::fireYellow : Palette::textDim);
+                     : job.state == JobState::done && job.warning.isNotEmpty() ? Palette::warning : Palette::textDim);
         g.setFont (font (12.5f));
         g.drawText (detail(), text.removeFromTop (18), Justification::centredLeft, true);
         if (bar)
@@ -103,7 +103,7 @@ public:
             }
             if (fill.getWidth() > 1.0f)
             {
-                g.setGradientFill (ColourGradient (Palette::fireYellow, track.getX(), 0.0f, Palette::accent, track.getRight(), 0.0f, false));
+                g.setGradientFill (ColourGradient (Palette::fireRed, track.getX(), 0.0f, Palette::fireOrange, track.getRight(), 0.0f, false));
                 g.fillRoundedRectangle (fill, 2.5f);
             }
         }
@@ -118,7 +118,7 @@ private:
             case JobState::waiting:     return { "clock", Palette::textDim };
             case JobState::downloading: return { "download", Palette::violet.brighter (0.4f) };
             case JobState::separating:  return { "wave", Palette::fireOrange };
-            case JobState::done:        return job.warning.isNotEmpty() ? std::pair { "warning", Palette::fireYellow } : std::pair { "check", okGreen };
+            case JobState::done:        return job.warning.isNotEmpty() ? std::pair { "warning", Palette::warning } : std::pair { "check", okGreen };
             case JobState::cancelled:   return { "close", Palette::textDim };
             case JobState::failed:      break;
         }
@@ -463,11 +463,11 @@ public:
         if (! isTimerRunning()) startTimerHz (60);
         if (onPlayStateChanged) onPlayStateChanged();
     }
-    void showLevels (float l, float r) { meter.setLevels (l, r); stopTimer(); }   // schermate dimostrative
+    void showLevels (float l, float r) { meter.setLevels (l, r); Sangue::pulse() = Sangue::fromPeak (jmax (l, r)); stopTimer(); }   // schermate dimostrative
 
     void paint (Graphics& g) override
     {
-        Ui::drawPanel (g, getLocalBounds().toFloat(), Colour (0xf0191623), Colour (0xf00f0d16));
+        Ui::drawPanel (g, getLocalBounds().toFloat(), Colour (0xf01c1919), Colour (0xf0110f0f));
         Ui::drawIcon (g, "test", { 14.0f, 15.0f, 16.0f, 16.0f }, Palette::fireOrange);
         auto t = titleArea;
         const auto name = entry ? entry->title : String ("Ascolto");
@@ -556,12 +556,13 @@ private:
     {
         const auto [l, r] = player.takeLevels();
         const bool lit = meter.setLevels (l, r);
+        Sangue::pulse() = lit ? jmax (Sangue::fromPeak (jmax (l, r)), Sangue::pulse() * 0.93f) : 0.0f;   // i cuori sentono la musica
         wave.refreshPlayhead();
         refreshTime();
         if (player.isPlaying() != wasPlaying) refreshTransport();   // fine del brano o uscita audio staccata
         const auto p = player.peaks (player.stem());
         const bool drawing = p != nullptr && p->ready.load() < (int) p->values.size() && player.state() == StemPlayer::State::ready;
-        if (! player.isPlaying() && ! lit && ! drawing) stopTimer();
+        if (! player.isPlaying() && ! lit && ! drawing) { Sangue::pulse() = 0.0f; stopTimer(); }
     }
 
     StemPlayer& player;

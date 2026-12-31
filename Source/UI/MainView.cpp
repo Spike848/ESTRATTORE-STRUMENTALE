@@ -64,14 +64,14 @@ namespace
         void paint (Graphics& g) override
         {
             auto b = getLocalBounds().toFloat();
-            g.setColour (Colour (0xf4191623));
+            g.setColour (Colour (0xf41c1919));
             g.fillRoundedRectangle (b, 10.0f);
-            g.setGradientFill (ColourGradient (Palette::fireYellow.withAlpha (0.13f), b.getX(), 0.0f, Palette::fireYellow.withAlpha (0.0f), b.getX() + 340.0f, 0.0f, false));
+            g.setGradientFill (ColourGradient (Palette::warning.withAlpha (0.13f), b.getX(), 0.0f, Palette::warning.withAlpha (0.0f), b.getX() + 340.0f, 0.0f, false));
             g.fillRoundedRectangle (b, 10.0f);
-            g.setColour (Palette::fireYellow.withAlpha (0.30f));
+            g.setColour (Palette::warning.withAlpha (0.30f));
             g.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
             b.removeFromLeft (12.0f);
-            Ui::drawIcon (g, "warning", b.removeFromLeft (17.0f), Palette::fireYellow);
+            Ui::drawIcon (g, "warning", b.removeFromLeft (17.0f), Palette::warning);
             g.setColour (Palette::text);
             g.setFont (ui::font (13.5f));
             g.drawText (text, b.withTrimmedLeft (9.0f).withTrimmedRight (10.0f), Justification::centredLeft, true);
@@ -89,8 +89,6 @@ class MainScreen : public MainView,
 public:
     explicit MainScreen (AppServices& s) : services (s), options (*s.settings), playerPanel (player, *s.settings)
     {
-        logo = ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
-
         // barra in alto: fa anche da barra del titolo
         ui::setUp (addButton, "primary", "plus", "Scegli le canzoni da separare (Ctrl+O)");
         ui::setUp (linkButton, "ghost", "chain", "Aggiungi da un link di YouTube (Ctrl+L, oppure Ctrl+V con l'indirizzo copiato)");
@@ -187,16 +185,15 @@ public:
         if (approximatelyEqual (px, 1.0f)) g.drawImageAt (backdrop, 0, 0);
         else g.drawImageTransformed (backdrop, AffineTransform::scale (1.0f / px));
 
+        vein.paint (g);
         const auto group = toolbarGroup.toFloat();
-        g.setColour (Colours::white.withAlpha (0.035f));
+        g.setColour (Colour (0xd8141313));
         g.fillRoundedRectangle (group, 9.0f);
         g.setColour (Ui::hairline (0.07f));
         g.drawRoundedRectangle (group.reduced (0.5f), 9.0f, 1.0f);
         g.setColour (Ui::hairline (0.14f));
         g.fillRect (Rectangle<float> ((float) toolbarSeparator, 12.0f, 1.0f, (float) toolbarHeight - 24.0f));
 
-        g.setOpacity (1.0f);
-        g.drawImage (logo, Rectangle<float> (8.0f, 5.0f, 30.0f, 30.0f), RectanglePlacement::centred);
         g.setColour (Palette::text);
         g.setFont (titleFont());
         g.drawText ("ESTRATTORE STRUMENTALE", Rectangle<float> (46.0f, 0.0f, 300.0f, (float) toolbarHeight), Justification::centredLeft, false);
@@ -204,6 +201,7 @@ public:
 
     void resized() override
     {
+        vein.set ({ 0, 0, getWidth(), toolbarHeight - 1 }, { .film = 5.0f, .drops = 0.9f, .heart = { 23.0f, 22.0f }, .size = 30.0f, .floor = (float) toolbarHeight - 1.0f, .cell = 1.0f });
         auto r = getLocalBounds();
         auto top = r.removeFromTop (toolbarHeight).reduced (margin, 6);
         closeButton.setBounds (top.removeFromRight (44));
@@ -660,7 +658,7 @@ private:
                 {
                     const auto f = ui::font (14.0f, true);
                     const auto chip = Rectangle<float> (p.x + 14.0f, p.y + 16.0f, ui::widthOf (f, take->dragged) + 50.0f, 34.0f);
-                    g.setColour (Colour (0xf4241c33));
+                    g.setColour (Colour (0xf4272223));
                     g.fillRoundedRectangle (chip, 8.0f);
                     g.setColour (Palette::fireOrange);
                     g.drawRoundedRectangle (chip, 8.0f, 1.2f);
@@ -763,6 +761,8 @@ private:
     void refreshStatus()
     {
         const int left = unfinished();
+        vein.excite (left > 0 ? 0.35f : 0.0f);   // una separazione in corso fa battere il cuore piu' in fretta
+        drop.excite (left > 0 ? 0.35f : 0.0f);
         const auto output = player.outputName();
         pills.set ({ { options.chosenDevice() == Device::gpu ? "Calcolo: scheda grafica" : "Calcolo: processore", Palette::violet.brighter (0.3f) },
                      { left == 0 ? "Coda vuota" : left == 1 ? "1 canzone in coda" : String (left) + " canzoni in coda", left > 0 ? Palette::fireOrange : Palette::textDim },
@@ -778,7 +778,7 @@ private:
     void showStatus (const String& text)
     {
         ++messageCount;
-        status.setColour (Label::textColourId, Palette::fireYellow);
+        status.setColour (Label::textColourId, Palette::warning);
         status.setText (text, dontSendNotification);
         Timer::callAfterDelay (7000, [safe = SafePointer<MainScreen> (this)]
         {
@@ -993,7 +993,8 @@ private:
 
     AppServices& services;
     StemPlayer player;
-    Image logo, backdrop;
+    Image backdrop;
+    Sangue::Vita vein { *this };   // sangue della barra in alto, con il cuore al posto del logo
     float backdropScale = 0.0f;
 
     TextButton addButton { "Canzoni" }, linkButton { "Link" }, resultsButton { "Risultati" }, zoomButton;

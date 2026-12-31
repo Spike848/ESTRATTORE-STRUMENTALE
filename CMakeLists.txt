@@ -54,7 +54,7 @@ function(es_configure target)
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
     if (MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8)
-        # FFT in Blood gia' compilata: sorgente e ricostruisci.ps1 in ThirdParty/blood
+        # FFT e sangue dell'interfaccia in Blood gia' compilati: sorgente e ricostruisci.ps1 in ThirdParty/blood
         target_link_libraries(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/blood/suono.lib" synchronization)
         target_link_options(${target} PRIVATE /NOIMPLIB /NOEXP)   # la .lib esporta suono_otto: niente file in piu' accanto all'exe
     endif()

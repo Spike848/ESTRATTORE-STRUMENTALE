@@ -1,9 +1,9 @@
 #pragma once
 #include <JuceHeader.h>
 #include "LookAndFeel.h"
+#include "Sangue.h"
 
-// Parti disegnate di BACKQUALIZER (MainComponent.h/.cpp), copiate senza cambiarne l'aspetto:
-// sfondo con le onde di seta, scintille al clic e all'apertura, voci della barra di stato.
+// Parti disegnate di BACKQUALIZER (MainComponent.h/.cpp): fondo, gocce al clic e all'apertura, voci della barra di stato.
 
 namespace Backdrop
 {
@@ -16,111 +16,9 @@ inline juce::Image render (int width, int height, float px, int toolbarHeight, i
     Graphics g (backdrop);
     g.addTransform (AffineTransform::scale (px));
     const float w = (float) width, h = (float) height;
-    g.setGradientFill (ColourGradient (Colour (0xff0e0c17), 0.0f, 0.0f, Colour (0xff07060b), 0.0f, h, false));
-    g.fillAll();
-    g.setGradientFill (ColourGradient (Palette::violet.withAlpha (0.22f), w * 0.85f, 0.0f, Palette::violet.withAlpha (0.0f), w * 0.4f, h * 0.5f, true));
-    g.fillAll();
-    g.setGradientFill (ColourGradient (Palette::fireOrange.withAlpha (0.10f), w * 0.15f, h, Palette::fireOrange.withAlpha (0.0f), w * 0.55f, h * 0.4f, true));
-    g.fillAll();
-
-    // onde di seta: curve morbide (campionate fitte, nessuno spigolo) fatte di tanti fili paralleli, con alone
-    struct Wave { float y0, y1, amp, freq, phase, spread; Colour a, b; float alpha; };
-    const Wave waves[] = {
-        { 0.92f, 0.30f, 0.07f, 0.9f, 0.10f, 0.110f, Palette::fireOrange, Palette::violet, 1.00f },
-        { 1.02f, 0.52f, 0.06f, 0.8f, 0.35f, 0.035f, Palette::fireRed,    Palette::violet, 0.55f },
-        { 0.70f, 0.08f, 0.08f, 0.7f, 0.60f, 0.080f, Palette::violet,     Palette::fireOrange, 0.55f },
-        { 1.10f, 0.78f, 0.05f, 1.1f, 0.85f, 0.030f, Palette::violet,     Palette::violet.brighter (0.4f), 0.50f },
-    };
-    auto smooth = [] (float t) { return t * t * (3.0f - 2.0f * t); };
-    for (auto& wv : waves)
-    {
-        auto curve = [&] (float off)
-        {
-            Path p;
-            for (int i = 0; i <= 160; ++i)
-            {
-                const float t = (float) i / 160.0f;
-                const float y = wv.y0 + (wv.y1 - wv.y0) * smooth (t) + wv.amp * std::sin (MathConstants<float>::twoPi * (wv.freq * t + wv.phase))
-                                + off * (0.6f + 0.4f * std::sin (MathConstants<float>::twoPi * (t * 0.8f + wv.phase)));
-                const Point<float> pt (-0.05f * w + t * 1.1f * w, y * h);
-                if (i == 0) p.startNewSubPath (pt); else p.lineTo (pt);
-            }
-            return p;
-        };
-        auto grad = [&] (float al)
-        {
-            ColourGradient cg (wv.a.withAlpha (0.0f), 0.0f, 0.0f, wv.b.withAlpha (0.0f), w, 0.0f, false);
-            cg.addColour (0.18, wv.a.withAlpha (al));
-            cg.addColour (0.55, wv.a.interpolatedWith (wv.b, 0.5f).withAlpha (al));
-            cg.addColour (0.85, wv.b.withAlpha (al));
-            return cg;
-        };
-        // velo sotto la curva
-        {
-            Path fillP (curve (0.0f));
-            fillP.lineTo (1.05f * w, h * 1.1f);
-            fillP.lineTo (-0.05f * w, h * 1.1f);
-            fillP.closeSubPath();
-            g.setGradientFill (ColourGradient (wv.a.withAlpha (0.045f * wv.alpha), 0.0f, wv.y1 * h, wv.b.withAlpha (0.0f), 0.0f, h, false));
-            g.fillPath (fillP);
-        }
-        const auto main = curve (0.0f);
-        for (int k = 3; k >= 1; --k)   // alone
-        {
-            g.setGradientFill (grad (wv.alpha * 0.09f / (float) k));
-            g.strokePath (main, PathStrokeType (6.0f + 10.0f * (float) k, PathStrokeType::curved, PathStrokeType::rounded));
-        }
-        {
-            // nastro tra il filo principale e quello piu' lontano: superficie di seta sfumata
-            Path ribbon (curve (0.0f));
-            Path far = curve (wv.spread);
-            for (int i = 160; i >= 0; --i)
-            {
-                const float t = (float) i / 160.0f;
-                const float y = wv.y0 + (wv.y1 - wv.y0) * smooth (t) + wv.amp * std::sin (MathConstants<float>::twoPi * (wv.freq * t + wv.phase))
-                                + wv.spread * (0.6f + 0.4f * std::sin (MathConstants<float>::twoPi * (t * 0.8f + wv.phase)));
-                ribbon.lineTo (-0.05f * w + t * 1.1f * w, y * h);
-            }
-            ribbon.closeSubPath();
-            g.setGradientFill (grad (wv.alpha * 0.07f));
-            g.fillPath (ribbon);
-        }
-        for (int k = 0; k < 14; ++k)   // fili di seta
-        {
-            g.setGradientFill (grad (wv.alpha * (k == 0 ? 1.0f : 0.26f / std::sqrt ((float) k))));
-            g.strokePath (curve (wv.spread * (float) k / 13.0f), PathStrokeType (k == 0 ? 1.8f : 0.9f));
-        }
-    }
-    // scintille lungo l'onda principale (pulviscolo luminoso)
-    {
-        Random rng (7);
-        const auto& wv = waves[0];
-        for (int i = 0; i < 260; ++i)
-        {
-            const float t = 0.15f + 0.6f * rng.nextFloat();
-            const float y = wv.y0 + (wv.y1 - wv.y0) * smooth (t) + wv.amp * std::sin (MathConstants<float>::twoPi * (wv.freq * t + wv.phase));
-            const float spread = (rng.nextFloat() - 0.3f) * 0.12f * (1.0f - std::abs (t - 0.4f));
-            const Point<float> pt (-0.05f * w + t * 1.1f * w, (y + spread) * h);
-            const float sz = 0.8f + 1.8f * rng.nextFloat() * rng.nextFloat();
-            g.setColour (Palette::fireOrange.interpolatedWith (Palette::fireYellow, rng.nextFloat()).withAlpha (0.25f + 0.6f * rng.nextFloat()));
-            g.fillEllipse (Rectangle<float> (sz, sz).withCentre (pt));
-        }
-    }
-    // vignettatura ai bordi
-    g.setGradientFill (ColourGradient (Colours::transparentBlack, w * 0.5f, h * 0.45f, Colours::black.withAlpha (0.55f), 0.0f, h * 1.1f, true));
-    g.fillAll();
-    // bordi della finestra: luce arancio a sinistra, viola a destra
-    g.setGradientFill (ColourGradient (Palette::fireOrange.withAlpha (0.14f), 0.0f, h * 0.6f, Palette::fireOrange.withAlpha (0.0f), w * 0.12f, h * 0.6f, false));
-    g.fillRect (0.0f, 0.0f, w * 0.12f, h);
-    g.setGradientFill (ColourGradient (Palette::violet.withAlpha (0.14f), w, h * 0.4f, Palette::violet.withAlpha (0.0f), w * 0.88f, h * 0.4f, false));
-    g.fillRect (w * 0.88f, 0.0f, w * 0.12f, h);
-    {
-        ColourGradient eg (Palette::fireOrange.withAlpha (0.38f), 0.0f, 0.0f, Palette::violet.withAlpha (0.42f), w, 0.0f, false);
-        g.setGradientFill (eg);
-        g.drawRoundedRectangle (Rectangle<float> (0.5f, 0.5f, w - 1.0f, h - 1.0f), 10.0f, 1.0f);
-    }
+    Sangue::backdrop (g, w, h);
     // barra in alto e barra di stato: fasce scure piene con una linea sottile, come parte della finestra
-    const auto bar = Colour (0xff0b0a11);
+    const auto bar = Colour (0xff0d0c0c);
     g.setColour (bar.withAlpha (0.80f));
     g.fillRect (1.0f, 1.0f, w - 2.0f, (float) toolbarHeight - 1.0f);
     g.fillRect (1.0f, h - (float) statusBarHeight, w - 2.0f, (float) statusBarHeight - 1.0f);
@@ -132,7 +30,7 @@ inline juce::Image render (int width, int height, float px, int toolbarHeight, i
 }
 
 //==============================================================================
-/** Strato sopra tutta l'app (non prende i clic): scintille e onde d'urto quando si clicca o si trascina,
+/** Strato sopra tutta l'app (non prende i clic): gocce e onde d'urto quando si clicca o si trascina,
     animazione d'apertura (dissolvenza dal nero e lama di luce). Lavora a 60 fps solo mentre c'e' qualcosa da animare. */
 class SparkOverlay : public juce::Component, private juce::Timer
 {
@@ -169,16 +67,14 @@ public:
             g.setColour (Palette::fireYellow.withAlpha (0.7f * (1.0f - u)));
             g.drawEllipse (juce::Rectangle<float> (rad * 2.0f, rad * 2.0f).withCentre (r.p), 2.0f * (1.0f - u) + 0.6f);
         }
-        for (auto& s : sparks)
+        for (auto& s : sparks)   // gocce: tonde, tirate dalla velocita', che si assottigliano
         {
-            const float u = s.t / s.life, a = 1.0f - u;
-            const auto tail = s.p - s.v * 0.035f;
-            g.setColour (Palette::fireOrange.withAlpha (0.55f * a));
-            g.drawLine ({ tail, s.p }, 2.2f * a + 0.4f);
-            g.setColour (Palette::fireYellow.withAlpha (0.25f * a));
-            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (s.p));
-            g.setColour (juce::Colour (0xfffff2c8).withAlpha (a));
-            g.fillEllipse (juce::Rectangle<float> (2.4f, 2.4f).withCentre (s.p));
+            const float a = 1.0f - s.t / s.life, d = (1.6f + 3.2f * a) * (0.6f + s.life);
+            g.setColour (Sangue::blood);
+            g.drawLine ({ s.p - s.v * 0.03f, s.p }, d * 0.45f);
+            g.fillEllipse (juce::Rectangle<float> (d, d).withCentre (s.p));
+            g.setColour (Sangue::bone.withAlpha (0.8f * a));
+            g.fillEllipse (juce::Rectangle<float> (d * 0.3f, d * 0.3f).withCentre (s.p - juce::Point<float> (d, d) * 0.18f));
         }
         if (introOn)
         {
@@ -191,7 +87,7 @@ public:
             {
                 const float x = -b.getWidth() * 0.3f + u * b.getWidth() * 1.6f, w = b.getWidth() * 0.18f;
                 juce::ColourGradient lg (juce::Colours::transparentWhite, x - w, 0.0f, juce::Colours::transparentWhite, x + w, 0.0f, false);
-                lg.addColour (0.5, juce::Colour (0xffffd9a0).withAlpha (0.16f * std::sin (u * juce::MathConstants<float>::pi)));
+                lg.addColour (0.5, juce::Colour (0xfff8a7b4).withAlpha (0.16f * std::sin (u * juce::MathConstants<float>::pi)));
                 g.setGradientFill (lg);
                 juce::Path p;
                 p.addQuadrilateral (x - w, 0.0f, x + w, 0.0f, x + w - b.getHeight() * 0.35f, b.getHeight(), x - w - b.getHeight() * 0.35f, b.getHeight());
@@ -215,7 +111,7 @@ private:
         for (int i = 0; i < n && sparks.size() < 300; ++i)
         {
             const float a = rng.nextFloat() * juce::MathConstants<float>::twoPi, sp = speed * (0.4f + 0.8f * rng.nextFloat());
-            sparks.push_back ({ p, { std::cos (a) * sp, std::sin (a) * sp - 40.0f }, 0.0f, 0.35f + 0.35f * rng.nextFloat() });
+            sparks.push_back ({ p, { std::cos (a) * sp, std::sin (a) * sp - 90.0f }, 0.0f, 0.35f + 0.35f * rng.nextFloat() });
         }
     }
     void wake() { if (! isTimerRunning()) { lastT = juce::Time::getMillisecondCounterHiRes(); startTimerHz (60); } }
@@ -224,7 +120,7 @@ private:
         const double now = juce::Time::getMillisecondCounterHiRes();
         const float dt = (float) juce::jmin (0.05, (now - lastT) * 0.001);
         lastT = now;
-        for (auto& s : sparks) { s.t += dt; s.p += s.v * dt; s.v.y += 260.0f * dt; s.v *= 0.97f; }
+        for (auto& s : sparks) { s.t += dt; s.p += s.v * dt; s.v.y += 620.0f * dt; s.v *= 0.97f; }
         for (auto& r : rings) r.t += dt;
         sparks.erase (std::remove_if (sparks.begin(), sparks.end(), [] (const Spark& s) { return s.t >= s.life; }), sparks.end());
         rings.erase (std::remove_if (rings.begin(), rings.end(), [] (const Ring& r) { return r.t >= r.life; }), rings.end());

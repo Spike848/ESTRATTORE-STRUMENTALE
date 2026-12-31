@@ -7,13 +7,13 @@
 // Stessa notte viola della finestra principale, superfici piatte, bordi sottili, arancio solo per l'azione principale.
 namespace Dlg
 {
-    const juce::Colour bg          { 0xff0d0b13 };   // fondo delle finestre (uguale alla barra del titolo)
-    const juce::Colour card        { 0xff15121e };   // riquadri
-    const juce::Colour field       { 0xff0b0910 };   // elenchi e caselle di testo
-    const juce::Colour control     { 0xff241f30 };   // pulsanti e menu a tendina
-    const juce::Colour text        { 0xfff4f1f8 };
-    const juce::Colour dim         { 0xffaaa3b8 };
-    const juce::Colour onPrimary   { 0xff1c0e05 };   // testo sull'arancio
+    const juce::Colour bg          { 0xff0f0d0d };   // fondo delle finestre (uguale alla barra del titolo)
+    const juce::Colour card        { 0xff171515 };   // riquadri
+    const juce::Colour field       { 0xff0c0b0b };   // elenchi e caselle di testo
+    const juce::Colour control     { 0xff262323 };   // pulsanti e menu a tendina
+    const juce::Colour text        { 0xfff5f4f4 };
+    const juce::Colour dim         { 0xffb0abac };
+    const juce::Colour onPrimary   { 0xffffffff };   // testo sul rosso
     constexpr float cardRadius = 10.0f, radius = 7.0f;
     constexpr int margin = 16, gap = 12, buttonH = 30;
 
@@ -127,7 +127,7 @@ public:
     explicit AppLookAndFeel (bool dialogs = false) : dialogMode (dialogs)
     {
         using namespace juce;
-        setColour (PopupMenu::backgroundColourId, Colour (0xff16131f));
+        setColour (PopupMenu::backgroundColourId, Colour (0xff181616));
         setColour (PopupMenu::textColourId, Dlg::text);
         setColour (PopupMenu::headerTextColourId, Palette::fireOrange);
         setColour (PopupMenu::highlightedBackgroundColourId, Palette::fireOrange.withAlpha (0.24f));
@@ -262,7 +262,7 @@ public:
     void drawTooltip (juce::Graphics& g, const juce::String& text, int width, int height) override
     {
         const auto r = juce::Rectangle<float> ((float) width, (float) height);
-        g.setColour (juce::Colour (0xff1f1b2a));
+        g.setColour (juce::Colour (0xff211e1f));
         g.fillRoundedRectangle (r, Dlg::radius);
         g.setColour (Dlg::hairline (0.2f));
         g.drawRoundedRectangle (r.reduced (0.5f), Dlg::radius, 1.0f);
@@ -386,7 +386,7 @@ public:
         if (a.getAlertType() != MessageBoxIconType::NoIcon)
         {
             const auto type = a.getAlertType();
-            const auto c = type == MessageBoxIconType::WarningIcon ? Palette::fireYellow : type == MessageBoxIconType::QuestionIcon ? Palette::fireOrange : Colour (0xffb58aff);
+            const auto c = type == MessageBoxIconType::WarningIcon ? Palette::warning : type == MessageBoxIconType::QuestionIcon ? Palette::fireOrange : Colour (0xffdfaab3);
             const auto tile = Rectangle<float> ((float) alertPad, (float) alertPad, (float) alertIcon, (float) alertIcon);
             g.setColour (c.withAlpha (0.15f));
             g.fillRoundedRectangle (tile, 10.0f);
@@ -442,9 +442,9 @@ public:
         if (isPrimary (b) || on)
         {
             auto tone = [&] (juce::uint32 c) { const auto k = juce::Colour (c); return (down ? k.darker (0.12f) : hot ? k.brighter (0.16f) : k).withMultipliedAlpha (en ? 1.0f : 0.4f); };
-            g.setGradientFill (juce::ColourGradient (tone (0xffff9a2b), 0.0f, r.getY(), tone (0xffff6f1f), 0.0f, r.getBottom(), false));
+            g.setGradientFill (juce::ColourGradient (tone (0xffdc1f3a), 0.0f, r.getY(), tone (0xffb8182f), 0.0f, r.getBottom(), false));
             g.fillRoundedRectangle (r, rad);
-            if (focus) { g.setColour (juce::Colour (0xffffe3bd)); g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.5f); }
+            if (focus) { g.setColour (juce::Colour (0xfffff3ec)); g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.5f); }
             return;
         }
         g.setColour ((down ? Dlg::control.darker (0.2f) : hot ? Dlg::control.brighter (0.16f) : Dlg::control).withMultipliedAlpha (en ? 1.0f : 0.45f));
@@ -477,7 +477,7 @@ public:
         const auto r = juce::Rectangle<float> (4.5f, (h - box) * 0.5f, box, box);
         const bool on = b.getToggleState(), hot = over && b.isEnabled();
         const float en = b.isEnabled() ? 1.0f : 0.45f;
-        g.setColour ((on ? (hot ? Palette::fireOrange.brighter (0.2f) : Palette::fireOrange) : Dlg::field).withMultipliedAlpha (en));
+        g.setColour ((on ? (hot ? Palette::accent.brighter (0.2f) : Palette::accent) : Dlg::field).withMultipliedAlpha (en));
         g.fillRoundedRectangle (r, 4.5f);
         if (! on)
         {
@@ -610,7 +610,7 @@ public:
         g.fillRoundedRectangle (track, 2.5f);
         g.setColour (Palette::fireOrange);
         g.fillRoundedRectangle (track.withRight (juce::jmax (track.getX() + 5.0f, pos)), 2.5f);
-        g.setColour (s.isMouseOverOrDragging() ? juce::Colours::white : juce::Colour (0xfff0e8e0));
+        g.setColour (s.isMouseOverOrDragging() ? juce::Colours::white : juce::Colour (0xfffff3ec));
         g.fillEllipse (juce::Rectangle<float> (14.0f, 14.0f).withCentre ({ pos, track.getCentreY() }));
         if (s.hasKeyboardFocus (false)) { g.setColour (Palette::focus); g.drawEllipse (juce::Rectangle<float> (18.0f, 18.0f).withCentre ({ pos, track.getCentreY() }), 1.5f); }
     }
