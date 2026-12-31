@@ -86,6 +86,8 @@ juce_add_gui_app(EstrattoreStrumentale
     NEEDS_WEB_BROWSER FALSE
     NEEDS_CURL FALSE)
 target_sources(EstrattoreStrumentale PRIVATE Source/Main.cpp ${ES_CORE_SOURCES} ${ES_UI_SOURCES})
+target_compile_definitions(EstrattoreStrumentale PRIVATE D3D11CreateDevice=schedaCrea)   # Source/UI/Scheda.cpp
+target_include_directories(EstrattoreStrumentale PRIVATE Source/UI/Scheda)
 es_configure(EstrattoreStrumentale)
 
 # cmake --build build --config Release --target dist -> cartella pronta da copiare

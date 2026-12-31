@@ -186,6 +186,13 @@ public:
         else g.drawImageTransformed (backdrop, AffineTransform::scale (1.0f / px));
 
         vein.paint (g);
+        const Rectangle<int> strip (0, 0, jmax (346, toolbarGroup.getRight() + 1), toolbarHeight);
+        if (g.clipRegionIntersects (strip)) bar.draw (g, strip, toolbarGroup.toString(), [this] (Graphics& ig) { paintBar (ig); });
+    }
+
+    /** Quello che nella barra non cambia mai: gruppo dei pulsanti, separatore e nome. */
+    void paintBar (Graphics& g)
+    {
         const auto group = toolbarGroup.toFloat();
         g.setColour (Colour (0xd8141313));
         g.fillRoundedRectangle (group, 9.0f);
@@ -994,6 +1001,7 @@ private:
     AppServices& services;
     StemPlayer player;
     Image backdrop;
+    Sangue::Ready bar;
     Sangue::Vita vein { *this };   // sangue della barra in alto, con il cuore al posto del logo
     float backdropScale = 0.0f;
 

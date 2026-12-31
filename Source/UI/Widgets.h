@@ -229,22 +229,26 @@ public:
     void resized() override
     {
         const bool roomy = getHeight() > 100;
-        vein.set (roomy ? getLocalBounds() : Rectangle<int>(), { .film = 11.0f, .drops = 1.6f, .heart = heart(), .size = 56.0f });
+        vein.set (roomy ? getLocalBounds() : Rectangle<int>(), { .film = 11.0f, .drops = 1.6f, .heart = heart(), .size = 56.0f, .corner = Ui::panelRadius });
+        under.clear();
+        above.clear();
     }
 
+    /** Sotto il pannello, in mezzo il sangue, sopra bordo e testo: solo il sangue cambia a ogni fotogramma. */
     void paintButton (Graphics& g, bool over, bool down) override
+    {
+        const auto all = getLocalBounds();
+        under.draw (g, all, {}, [this] (Graphics& ig) { Ui::drawPanel (ig, getLocalBounds().toFloat().reduced (0.5f), Colour (0xe61a1617), Colour (0xe60e0c0d)); });
+        vein.paint (g);
+        const int look = (over ? 1 : 0) | (down ? 2 : 0) | (highlighted ? 4 : 0) | (hasKeyboardFocus (false) ? 8 : 0);
+        above.draw (g, all, String (look), [&] (Graphics& ig) { paintAbove (ig, over, down); });
+    }
+
+private:
+    void paintAbove (Graphics& g, bool over, bool down)
     {
         const auto r = getLocalBounds().toFloat().reduced (0.5f);
         const bool hot = over || highlighted;
-        Ui::drawPanel (g, r, Colour (0xe61a1617), Colour (0xe60e0c0d));
-        if (r.getHeight() > 100.0f)
-        {
-            Graphics::ScopedSaveState ss (g);
-            Path clip;
-            clip.addRoundedRectangle (r, Ui::panelRadius);
-            g.reduceClipRegion (clip);
-            vein.paint (g);
-        }
         if (hot)
         {
             g.setColour (Palette::fireOrange.withAlpha (highlighted ? 0.18f : down ? 0.14f : 0.07f));
@@ -284,8 +288,8 @@ public:
         if (hasKeyboardFocus (false)) StudioLookAndFeel::drawFocusRing (g, getLocalBounds().toFloat(), Ui::panelRadius);
     }
 
-private:
     Sangue::Vita vein { *this };
+    Sangue::Ready under, above;
     float base = 0.0f;
     Point<float> heart() const { return { (float) getWidth() * 0.5f, (float) getHeight() * 0.5f - 26.0f }; }
     static void disc (Graphics& g, Rectangle<float> r, bool hot)

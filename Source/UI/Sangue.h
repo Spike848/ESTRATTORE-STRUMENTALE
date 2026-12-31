@@ -1,7 +1,9 @@
 #pragma once
 #include <JuceHeader.h>
 #include <intrin.h>
+#include <algorithm>
 #include <array>
+#include <cstring>
 #include <vector>
 
 // Sangue vivo: uno strato di liquido che cola dal bordo alto, gocce, e un cuore che batte piu' forte e piu' in fretta
@@ -14,6 +16,8 @@ extern "C"
     uint32_t sangue_schizzo (float* state, size_t stateLen, uint64_t width, float x, float y, uint32_t many, float force);
     uint32_t sangue_dipingi (const float* state, size_t stateLen, uint64_t width, uint64_t height,
                              float* room, size_t roomLen, uint32_t* out, size_t outLen);
+    uint32_t sangue_ridipingi (float* state, size_t stateLen, uint64_t width, uint64_t height, float* room, size_t roomLen,
+                               uint32_t* out, size_t outLen, uint32_t* boxes, size_t boxesLen);
     __declspec (dllimport) int __stdcall SystemParametersInfoW (unsigned int, unsigned int, void*, unsigned int);   // senza windows.h
 }
 
@@ -67,10 +71,73 @@ namespace Sangue
         return p;
     }
 
+    /** Un disegno che non cambia, tenuto pronto sulla scheda grafica: quello che sta sopra o sotto il sangue va rimesso a ogni
+        fotogramma, e rifare testi e tracciati ogni volta costa piu' del sangue. */
+    class Ready
+    {
+    public:
+        void clear() { stale = true; }
+        /** `make` disegna in coordinate del componente; si richiama solo se cambia `key`, la misura o la scala. */
+        template <typename Make> void draw (juce::Graphics& g, juce::Rectangle<int> area, const juce::String& key, Make&& make, float opacity = 1.0f)
+        {
+            const float px = g.getInternalContext().getPhysicalPixelScaleFactor();
+            const int w = juce::roundToInt (std::ceil ((float) area.getWidth() * px)), h = juce::roundToInt (std::ceil ((float) area.getHeight() * px));
+            if (w < 1 || h < 1) return;
+            if (stale || key != made || px != scale || image.getWidth() != w || image.getHeight() != h || lost())
+            {
+                image = juce::Image (juce::Image::ARGB, w, h, true);
+                image.setBackupEnabled (false);   // senza la copia in memoria, che JUCE rilegge dalla scheda a ogni disegno
+                juce::Graphics ig (image);
+                ig.addTransform (juce::AffineTransform::translation ((float) -area.getX(), (float) -area.getY()).scaled (px));
+                make (ig);
+                made = key; scale = px; stale = false;
+            }
+            juce::Graphics::ScopedSaveState ss (g);
+            g.setOpacity (opacity);
+            g.drawImageTransformed (image, juce::AffineTransform::scale (1.0f / px).translated (area.getPosition().toFloat()));
+        }
+
+    private:
+        juce::Image image;
+        juce::String made;
+        float scale = 0.0f;
+        bool stale = true;
+        /** La scheda grafica si e' riavviata e l'immagine non c'e' piu'. */
+        bool lost() const
+        {
+            if (auto p = image.getPixelData())
+                if (auto* e = p->getBackupExtensions()) return e->needsBackup() && ! e->canBackup();
+            return false;
+        }
+    };
+
+    /** Lo stesso per un pulsante intero, finche' non chiede lui di ridisegnarsi. */
+    class ReadyButton : public juce::CachedComponentImage
+    {
+    public:
+        explicit ReadyButton (juce::Component& c) : owner (c) {}
+        void paint (juce::Graphics& g) override
+        {
+            // a scale come 125% un'immagine a mezzo pixel verrebbe sfocata: allora si disegna come sempre
+            const float px = g.getInternalContext().getPhysicalPixelScaleFactor();
+            const auto at = owner.getTopLevelComponent()->getLocalPoint (&owner, juce::Point<float>()) * px;
+            const auto whole = [] (float v) { return std::abs (v - std::round (v)) < 0.02f; };
+            if (whole (at.x) && whole (at.y)) ready.draw (g, owner.getLocalBounds(), {}, [this] (juce::Graphics& ig) { owner.paintEntireComponent (ig, true); }, owner.getAlpha());
+            else owner.paintEntireComponent (g, false);
+        }
+        bool invalidateAll() override                            { ready.clear(); return true; }
+        bool invalidate (const juce::Rectangle<int>&) override   { ready.clear(); return true; }
+        void releaseResources() override                         { ready = {}; }
+
+    private:
+        juce::Component& owner;
+        Ready ready;
+    };
+
     /** Un riquadro di sangue dentro un componente, che lo disegna nel proprio paint. Le misure sono in punti dal suo angolo.
-        Si muove 25 volte al secondo con l'audio (15 se la finestra non e' davanti), 15 in silenzio; e' fermo se nascosto, in
+        Si muove 25 volte al secondo con l'audio (15 se la finestra non e' davanti), 15 in silenzio, e ridisegna solo cio' che cambia; e' fermo se nascosto, in
         silenzio dietro altre finestre, o dopo 25 secondi senza suoni e senza mouse. */
-    class Vita : private juce::Timer
+    class Vita
     {
     public:
         struct Look
@@ -82,9 +149,11 @@ namespace Sangue
             float floor = 0.0f;         // dove le gocce si rompono (0 = escono sotto)
             float cell = 2.0f;          // lato di un quadretto
             float beats = 62.0f;        // battiti al minuto a riposo
+            float corner = 0.0f;        // angoli tondi del riquadro
         };
 
-        explicit Vita (juce::Component& c) : owner (c) {}
+        explicit Vita (juce::Component& c) : owner (c) { clock().all.push_back (this); }
+        ~Vita() { auto& a = clock().all; a.erase (std::remove (a.begin(), a.end(), this), a.end()); if (a.empty()) clock().stop(); }
 
         /** Come si vede la finestra: chi sa anche quando e' coperta da altre (BACKQUALIZER) mette qui la sua risposta. */
         enum class Seen { no, behind, front };
@@ -102,7 +171,7 @@ namespace Sangue
             const int w = juce::jmax (8, (juce::roundToInt ((float) newArea.getWidth() / look.cell) + 8) / 8 * 8),
                       h = juce::jmax (1, (int) std::ceil ((float) newArea.getHeight() / look.cell));
             area = newArea;
-            if (area.isEmpty()) { stopTimer(); return; }
+            if (area.isEmpty()) return;
             if (! able()) return;
             const bool fresh = w != width || h != height || state.empty();
             if (fresh)
@@ -110,16 +179,23 @@ namespace Sangue
                 width = w; height = h;
                 state.assign ((size_t) sangue_stato ((uint64_t) w), 0.0f);
                 room.assign ((size_t) (2 * (w + 16) * (h + 2)), 0.0f);
-                image = juce::Image (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
+                cells.assign ((size_t) (w * h), 0u);
+                boxes.assign ((size_t) (4 * ((w + 63) / 64)), 0u);
+                pieces.clear();
+                for (int x = 0; x < w; x += pieceWidth) pieces.push_back ({ juce::Image (juce::Image::ARGB, juce::jmin (pieceWidth + 1, w - x), h, true), true });
             }
             const float k = 1.0f / look.cell;
             state[0] = 1.0f + (float) ((area.getWidth() * 31 + area.getHeight()) % 997);
             state[2] = look.heart.x * k; state[3] = look.heart.y * k; state[4] = look.size * k * 0.83f;
             state[5] = look.film * k;    state[6] = look.drops;       state[8] = -1.0f;
             state[9] = look.floor * k;   state[10] = look.beats;
+            for (auto& p : pieces) p.old = true;
+            settled = false;
             if (fresh) for (int i = 0; i < 150; ++i) step (1.0f / 30.0f);   // gia' bagnato quando appare
+            state[23] = 0.0f;   // cambiato qualcosa: si ridipinge tutto
             dirty = true;
-            startTimerHz (rate = 30);
+            owner.repaint (area);
+            clock().start();
         }
 
         std::function<void()> onTick;   // prima di ogni passo: chi non ha gia' un suo giro aggiorna qui pulse()
@@ -148,73 +224,171 @@ namespace Sangue
             if (dirty) draw();
             g.setOpacity (1.0f);
             g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
-            g.drawImageTransformed (image, juce::AffineTransform::scale (look.cell).translated (area.getPosition().toFloat()));
+            for (size_t i = 0; i < pieces.size(); ++i)
+            {
+                auto& p = pieces[i];
+                const int x = (int) i * pieceWidth;
+                if (! g.clipRegionIntersects (onScreen (x, 0, x + p.image.getWidth(), height))) continue;
+                if (p.old) refresh (p, x);
+                g.drawImageTransformed (p.image, juce::AffineTransform::translation ((float) x, 0.0f).scaled (look.cell).translated (area.getPosition().toFloat()));
+            }
         }
 
         /** Da chi ridisegna gia' a ogni fotogramma: il sangue va al suo passo (uno ogni due), senza ridisegni in piu'. */
-        void pace()
-        {
-            const double now = juce::Time::getMillisecondCounterHiRes();
-            if (now - paced < 1000.0 / rate - 5.0 || area.isEmpty()) return;
-            paced = now;
-            tick();
-        }
+        static void pace() { clock().pace(); }
 
         /** Avanza a mano (schermate e riprese, dove il tempo non e' quello vero). */
-        void advance (float seconds) { for (float t = 0.0f; t < seconds && ! state.empty(); t += 1.0f / 30.0f) step (1.0f / 30.0f); }
+        void advance (float seconds) { for (float t = 0.0f; t < seconds && ! state.empty(); t += 1.0f / 30.0f) step (1.0f / 30.0f); dirty = true; }
 
     private:
         juce::Component& owner;
         juce::Rectangle<int> area;
         Look look;
-        int width = 0, height = 0, rate = 30;
-        float extra = 0.0f, quiet = 0.0f;
-        juce::Point<int> lastMouse;
-        bool dirty = true;
-        double last = 0.0, paced = 0.0;
+        int width = 0, height = 0, waited = 0;
+        float extra = 0.0f;
+        bool dirty = true, settled = false;
         std::vector<float> state, room;
-        juce::Image image;
+        std::vector<uint32_t> cells, boxes;   // il quadro, e dove e' cambiato all'ultimo passo (4 numeri per riquadro)
+        /** Il quadro a pezzi che restano sulla scheda grafica: si rimandano solo quelli cambiati. Una colonna in comune col
+            pezzo dopo, cosi' tra i due non si vede una riga quando un quadretto non e' un numero intero di pixel. */
+        struct Piece { juce::Image image; bool old; };
+        static constexpr int pieceWidth = 256;
+        std::vector<Piece> pieces;
+
+        /** Riquadro di quadretti, in punti del componente. */
+        juce::Rectangle<int> onScreen (int x0, int y0, int x1, int y1) const
+        {
+            return (juce::Rectangle<float>::leftTopRightBottom ((float) x0, (float) y0, (float) x1, (float) y1) * look.cell).getSmallestIntegerContainer()
+                   .translated (area.getX(), area.getY()).getIntersection (area);
+        }
+
+        void refresh (Piece& p, int x)
+        {
+            juce::Image::BitmapData px (p.image, juce::Image::BitmapData::writeOnly);
+            for (int y = 0; y < height; ++y) std::memcpy (px.getLinePointer (y), cells.data() + y * width + x, (size_t) px.width * sizeof (uint32_t));
+            if (const float r = look.corner / look.cell; r > 0.0f)   // si vuotano qui: ritagliare con un tracciato costa un livello in piu'
+            {
+                const float right = (float) area.getWidth() / look.cell, low = (float) area.getHeight() / look.cell;
+                for (int y = 0; y < height; ++y)
+                {
+                    const float d = r - juce::jmin ((float) y + 0.5f, low - (float) y - 0.5f);
+                    if (d <= 0.0f) continue;
+                    const float in = r - std::sqrt (juce::jmax (0.0f, r * r - d * d));
+                    auto* line = reinterpret_cast<uint32_t*> (px.getLinePointer (y));
+                    for (int i = 0; i < px.width; ++i)
+                        if ((float) (x + i) + 0.5f < in || (float) (x + i) + 0.5f > right - in) line[i] = 0;
+                }
+            }
+            p.old = false;
+        }
 
         void step (float dt)
         {
             state[1] = juce::jlimit (0.0f, 1.0f, juce::jmax (pulse(), extra));
             sangue_passo (state.data(), state.size(), (uint64_t) width, (uint64_t) height, dt);
-            dirty = true;
         }
 
-        void draw()
+        /** Porta il quadro allo stato di adesso; dice quanti riquadri sono cambiati. */
+        int draw()
         {
-            juce::Image::BitmapData px (image, juce::Image::BitmapData::writeOnly);
-            jassert (px.lineStride == width * 4);
-            sangue_dipingi (state.data(), state.size(), (uint64_t) width, (uint64_t) height, room.data(), room.size(),
-                            reinterpret_cast<uint32_t*> (px.data), (size_t) (width * height));
+            const int n = (int) sangue_ridipingi (state.data(), state.size(), (uint64_t) width, (uint64_t) height, room.data(), room.size(),
+                                                  cells.data(), cells.size(), boxes.data(), boxes.size());
+            for (int i = 0; i < n; ++i)
+                for (size_t k = 0; k < pieces.size(); ++k)
+                {
+                    const int x = (int) k * pieceWidth;
+                    if ((int) boxes[(size_t) (4 * i)] < x + pieces[k].image.getWidth() && (int) boxes[(size_t) (4 * i + 2)] > x) pieces[k].old = true;
+                }
             dirty = false;
+            return n;
         }
 
-        void timerCallback() override { if (juce::Time::getMillisecondCounterHiRes() - paced > 150.0) tick(); }
-
-        void tick()
+        /** Un orologio per tutto il sangue del programma: ogni fotogramma costa quasi uguale, piccolo o grande, quindi le
+            aree si muovono insieme e ognuna chiede un ridisegno solo quando si vedrebbe qualcosa. */
+        struct Clock : private juce::Timer
         {
-            const auto see = view() ? view() (owner) : plainView (owner);
-            pulse() *= 0.95f;   // chi legge i meter lo riscrive di continuo; se smette, si spegne da solo
-            if (see != Seen::no && onTick) onTick();
-            const bool front = see == Seen::front, loud = pulse() > 0.02f;
-            const auto at = juce::Desktop::getMousePosition();
-            quiet = loud || at != lastMouse ? 0.0f : quiet + 1.0f / (float) rate;   // nessuno guarda e niente suona: dopo un po' riposa
-            lastMouse = at;
-            const bool moving = see != Seen::no && (loud || (front && (quiet < 25.0f || extra > 0.0f))) && ! still();
-            const int wanted = ! moving ? 4 : ! front ? 15 : loud ? 25 : 15;        // fermo: si guarda solo se e' ora di ripartire
-            if (wanted != rate) { rate = wanted; startTimerHz (rate); }
-            if (! moving) { last = 0.0; return; }
-            const double now = juce::Time::getMillisecondCounterHiRes();
-            const float dt = last > 0.0 ? (float) juce::jlimit (0.0, 0.1, (now - last) * 0.001) : 1.0f / 30.0f;
-            last = now;
+            std::vector<Vita*> all;
+            void start() { if (! isTimerRunning()) startTimerHz (rate); }
+            void stop() { stopTimer(); }
+            void pace()
+            {
+                const double now = juce::Time::getMillisecondCounterHiRes();
+                if (now - paced < 1000.0 / rate - 5.0 || all.empty()) return;
+                paced = now;
+                tick();
+            }
+
+        private:
+            int rate = 30;
+            float quiet = 0.0f;
+            double last = 0.0, paced = 0.0;
+            juce::Point<int> lastMouse;
+
+            void timerCallback() override { if (juce::Time::getMillisecondCounterHiRes() - paced > 150.0) tick(); }
+            void tick()
+            {
+                pulse() *= 0.95f;   // chi legge i meter lo riscrive di continuo; se smette, si spegne da solo
+                const auto at = juce::Desktop::getMousePosition();
+                if (at != lastMouse) quiet = 0.0f;
+                lastMouse = at;
+                const bool off = still();
+                const double now = juce::Time::getMillisecondCounterHiRes();
+                const float dt = last > 0.0 ? (float) juce::jlimit (0.0, 0.1, (now - last) * 0.001) : 1.0f / 30.0f;
+                int wanted = 4;   // fermo: si guarda solo se e' ora di ripartire
+                struct Spot { juce::Component* top; juce::Rectangle<int> area; };
+                std::vector<Spot> spots;   // un riquadro per finestra: con piu' d'uno Direct2D passa da un livello, che costa
+                for (auto* v : all)
+                {
+                    if (v->area.isEmpty() || v->state.empty()) continue;
+                    const auto see = view() ? view() (v->owner) : plainView (v->owner);
+                    if (see == Seen::no) continue;
+                    if (v->onTick) v->onTick();
+                    const bool front = see == Seen::front, loud = pulse() > 0.02f;
+                    if (loud) quiet = 0.0f;   // nessuno guarda e niente suona: dopo un po' riposa
+                    if (off || ! (loud || (front && (quiet < 25.0f || v->extra > 0.0f)))) continue;
+                    wanted = juce::jmax (wanted, front && loud ? 25 : 15);
+                    const auto r = v->move (dt);
+                    if (r.isEmpty()) continue;
+                    auto* top = v->owner.getTopLevelComponent();
+                    const auto there = top->getLocalArea (&v->owner, r);
+                    const auto s = std::find_if (spots.begin(), spots.end(), [top] (const Spot& x) { return x.top == top; });
+                    if (s == spots.end()) spots.push_back ({ top, there });
+                    else s->area = s->area.getUnion (there);
+                }
+                for (auto& s : spots) s.top->repaint (s.area);
+                quiet += 1.0f / (float) rate;
+                last = wanted > 4 ? now : 0.0;
+                if (wanted != rate) { rate = wanted; startTimerHz (rate); }
+            }
+        };
+        static Clock& clock() { static Clock c; return c; }
+
+        /** Un passo; dice dove va ridisegnato il componente (niente se non si vedrebbe la differenza). */
+        juce::Rectangle<int> move (float dt)
+        {
             const auto m = owner.getMouseXYRelative().toFloat() - area.getPosition().toFloat();
             const bool over = owner.isMouseOver (true) && juce::Rectangle<float> ((float) area.getWidth(), (float) area.getHeight()).contains (m);
             state[7] = m.x / look.cell;
             state[8] = over ? m.y / look.cell : -1.0f;
+            if (! settled)   // i pulsanti sopra il sangue, adesso che sono al loro posto
+            {
+                settled = true;
+                for (auto* c : owner.getChildren())
+                    if (c->getBounds().intersects (area) && c->getCachedComponentImage() == nullptr
+                        && (dynamic_cast<juce::Button*> (c) != nullptr || dynamic_cast<juce::ComboBox*> (c) != nullptr))
+                        c->setCachedComponentImage (new ReadyButton (*c));
+            }
             step (dt);
-            owner.repaint (area);
+            if (state[24] == 0.0f && ++waited < 4) return {};   // solo lo strato, che si muove di frazioni di quadretto
+            waited = 0;
+            juce::Rectangle<int> r;
+            for (int i = 0, n = draw(); i < n; ++i)
+            {
+                const auto* b = boxes.data() + 4 * i;
+                const auto one = onScreen ((int) b[0], (int) b[1], (int) b[2], (int) b[3]);
+                r = r.isEmpty() ? one : r.getUnion (one);
+            }
+            return r;
         }
     };
 
