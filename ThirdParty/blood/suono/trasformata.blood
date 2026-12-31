@@ -1,0 +1,211 @@
+namespace suono
+
+/// Eight complex transforms side by side: element i of transform j sits at i * 8 + j. Sizes made of 2, 3, 4 and 5.
+/// `tw` has e^(-2 pi i k / n) as n cosines and then n sines, `work` is as big as re and im together.
+/// 1 when done, 0 when the size isn't one of ours.
+@export("suono_otto")
+@overflow(wrap)
+pub fn otto(n: u64, tw: [f32], mut re: [f32], mut im: [f32], mut wr: [f32], mut wi: [f32]) -> u32 {
+    let size = n * 8u64
+    if n == 0u64 || tw.len() != 2u64 * n || re.len() != size || im.len() != size || wr.len() != size || wi.len() != size { return 0u32 }
+    let left = n
+    while left % 4u64 == 0u64 { left = left / 4u64 }
+    if left % 2u64 == 0u64 { left = left / 2u64 }
+    while left % 3u64 == 0u64 { left = left / 3u64 }
+    while left % 5u64 == 0u64 { left = left / 5u64 }
+    if left != 1u64 { return 0u32 }
+    let co = tw[0u64..n]
+    let si = tw[n..2u64 * n]
+    let len = n
+    let s: u64 = 1u64
+    let home = true
+    while len > 1u64 {
+        let p: u64 = if len % 4u64 == 0u64 { 4u64 } else if len % 2u64 == 0u64 { 2u64 } else if len % 3u64 == 0u64 { 3u64 } else { 5u64 }
+        if home { pass(p, len, s, co, si, re, im, mut wr, mut wi) } else { pass(p, len, s, co, si, wr, wi, mut re, mut im) }
+        home = !home
+        len = len / p
+        s = s * p
+    }
+    if !home {
+        let _ = std.slice.copy_from(mut re, wr)
+        let _ = std.slice.copy_from(mut im, wi)
+    }
+    1u32
+}
+
+@inline(always)
+priv fn put(v: simd<f32, 8>, mut d: [f32], i: u64) { std.simd.f32x8.store_slice(v, mut d, i) }
+@inline(always)
+priv fn all(x: f32) -> simd<f32, 8> { std.simd.f32x8.splat(x) }
+
+/// One pass of Stockham's transform: no reordering at the end.
+@overflow(wrap)
+priv fn pass(p: u64, len: u64, s: u64, co: [f32], si: [f32], xr: [f32], xi: [f32], mut yr: [f32], mut yi: [f32]) {
+    let m = len / p
+    let hop = m * s * 8u64
+    let w = s * 8u64
+    let j: u64 = 0u64
+    while j < m {
+        let c1 = all(co[j * s])
+        let s1 = all(si[j * s])
+        let from = j * w
+        let to = j * p * w
+        let q: u64 = 0u64
+        if p == 4u64 {
+            let c2 = all(co[2u64 * j * s])
+            let s2 = all(si[2u64 * j * s])
+            let c3 = all(co[3u64 * j * s])
+            let s3 = all(si[3u64 * j * s])
+            while q < w {
+                let i = from + q
+                let o = to + q
+                let ar = at(xr, i)
+                let ai = at(xi, i)
+                let br = at(xr, i + hop)
+                let bi = at(xi, i + hop)
+                let cr = at(xr, i + 2u64 * hop)
+                let ci = at(xi, i + 2u64 * hop)
+                let dr = at(xr, i + 3u64 * hop)
+                let di = at(xi, i + 3u64 * hop)
+                let tr = ar + cr
+                let ti = ai + ci
+                let ur = ar - cr
+                let ui = ai - ci
+                let vr = br + dr
+                let vi = bi + di
+                let zr = br - dr
+                let zi = bi - di
+                put(tr + vr, mut yr, o)
+                put(ti + vi, mut yi, o)
+                let er = ur + zi
+                let ei = ui - zr
+                put(madd(er, c1, -(ei * s1)), mut yr, o + w)
+                put(madd(er, s1, ei * c1), mut yi, o + w)
+                let fr = tr - vr
+                let fi = ti - vi
+                put(madd(fr, c2, -(fi * s2)), mut yr, o + 2u64 * w)
+                put(madd(fr, s2, fi * c2), mut yi, o + 2u64 * w)
+                let gr = ur - zi
+                let gi = ui + zr
+                put(madd(gr, c3, -(gi * s3)), mut yr, o + 3u64 * w)
+                put(madd(gr, s3, gi * c3), mut yi, o + 3u64 * w)
+                q = q + 8u64
+            }
+        } else if p == 2u64 {
+            while q < w {
+                let i = from + q
+                let o = to + q
+                let ar = at(xr, i)
+                let ai = at(xi, i)
+                let br = at(xr, i + hop)
+                let bi = at(xi, i + hop)
+                put(ar + br, mut yr, o)
+                put(ai + bi, mut yi, o)
+                let er = ar - br
+                let ei = ai - bi
+                put(madd(er, c1, -(ei * s1)), mut yr, o + w)
+                put(madd(er, s1, ei * c1), mut yi, o + w)
+                q = q + 8u64
+            }
+        } else if p == 3u64 {
+            let c2 = all(co[2u64 * j * s])
+            let s2 = all(si[2u64 * j * s])
+            let half = all(-0.5f32)
+            let k = all(0.8660254037844386f32)
+            while q < w {
+                let i = from + q
+                let o = to + q
+                let ar = at(xr, i)
+                let ai = at(xi, i)
+                let br = at(xr, i + hop)
+                let bi = at(xi, i + hop)
+                let cr = at(xr, i + 2u64 * hop)
+                let ci = at(xi, i + 2u64 * hop)
+                let tr = br + cr
+                let ti = bi + ci
+                let ur = (br - cr) * k
+                let ui = (bi - ci) * k
+                put(ar + tr, mut yr, o)
+                put(ai + ti, mut yi, o)
+                let mr = madd(tr, half, ar)
+                let mi = madd(ti, half, ai)
+                let er = mr + ui
+                let ei = mi - ur
+                let fr = mr - ui
+                let fi = mi + ur
+                put(madd(er, c1, -(ei * s1)), mut yr, o + w)
+                put(madd(er, s1, ei * c1), mut yi, o + w)
+                put(madd(fr, c2, -(fi * s2)), mut yr, o + 2u64 * w)
+                put(madd(fr, s2, fi * c2), mut yi, o + 2u64 * w)
+                q = q + 8u64
+            }
+        } else {
+            let c2 = all(co[2u64 * j * s])
+            let s2 = all(si[2u64 * j * s])
+            let c3 = all(co[3u64 * j * s])
+            let s3 = all(si[3u64 * j * s])
+            let c4 = all(co[4u64 * j * s])
+            let s4 = all(si[4u64 * j * s])
+            let g1 = all(0.30901699437494745f32)
+            let g2 = all(-0.8090169943749475f32)
+            let h1 = all(0.9510565162951535f32)
+            let h2 = all(0.5877852522924731f32)
+            while q < w {
+                let i = from + q
+                let o = to + q
+                let ar = at(xr, i)
+                let ai = at(xi, i)
+                let br = at(xr, i + hop)
+                let bi = at(xi, i + hop)
+                let cr = at(xr, i + 2u64 * hop)
+                let ci = at(xi, i + 2u64 * hop)
+                let dr = at(xr, i + 3u64 * hop)
+                let di = at(xi, i + 3u64 * hop)
+                let er = at(xr, i + 4u64 * hop)
+                let ei = at(xi, i + 4u64 * hop)
+                let t1r = br + er
+                let t1i = bi + ei
+                let t2r = cr + dr
+                let t2i = ci + di
+                let d1r = br - er
+                let d1i = bi - ei
+                let d2r = cr - dr
+                let d2i = ci - di
+                put(ar + t1r + t2r, mut yr, o)
+                put(ai + t1i + t2i, mut yi, o)
+                let m1r = madd(t2r, g2, madd(t1r, g1, ar))
+                let m1i = madd(t2i, g2, madd(t1i, g1, ai))
+                let m2r = madd(t2r, g1, madd(t1r, g2, ar))
+                let m2i = madd(t2i, g1, madd(t1i, g2, ai))
+                let n1r = madd(d1r, h1, d2r * h2)
+                let n1i = madd(d1i, h1, d2i * h2)
+                let n2r = madd(d1r, h2, -(d2r * h1))
+                let n2i = madd(d1i, h2, -(d2i * h1))
+                let ar1 = m1r + n1i
+                let ai1 = m1i - n1r
+                let ar4 = m1r - n1i
+                let ai4 = m1i + n1r
+                let ar2 = m2r + n2i
+                let ai2 = m2i - n2r
+                let ar3 = m2r - n2i
+                let ai3 = m2i + n2r
+                put(madd(ar1, c1, -(ai1 * s1)), mut yr, o + w)
+                put(madd(ar1, s1, ai1 * c1), mut yi, o + w)
+                put(madd(ar2, c2, -(ai2 * s2)), mut yr, o + 2u64 * w)
+                put(madd(ar2, s2, ai2 * c2), mut yi, o + 2u64 * w)
+                put(madd(ar3, c3, -(ai3 * s3)), mut yr, o + 3u64 * w)
+                put(madd(ar3, s3, ai3 * c3), mut yi, o + 3u64 * w)
+                put(madd(ar4, c4, -(ai4 * s4)), mut yr, o + 4u64 * w)
+                put(madd(ar4, s4, ai4 * c4), mut yi, o + 4u64 * w)
+                q = q + 8u64
+            }
+        }
+        j = j + 1u64
+    }
+}
+
+@inline(always)
+priv fn at(x: [f32], i: u64) -> simd<f32, 8> { std.simd.f32x8.load_slice(x, i) }
+
+@inline(always)
+priv fn madd(a: simd<f32, 8>, b: simd<f32, 8>, c: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.fma(a, b, c) }

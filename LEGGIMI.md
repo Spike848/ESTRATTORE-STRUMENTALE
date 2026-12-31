@@ -40,6 +40,7 @@ Testi completi nella cartella `licenze`. I modelli sono opera dei loro autori, q
 |---|---|
 | ONNX Runtime 1.24.4 (Microsoft) | MIT |
 | DirectML 1.15.4 (Microsoft) | licenza Microsoft per DirectML |
+| Pezzi della libreria del linguaggio Blood (Anomaly), nell'FFT | MIT e altre, in `licenze/Blood-LICENZE.txt` |
 | FFmpeg 6.0, build essentials di gyan.dev | GPL 3 (sorgenti: ffmpeg.org/releases/ffmpeg-6.0.tar.xz, build: gyan.dev/ffmpeg/builds) |
 | JUCE 9 | AGPLv3 |
 | UVR-MDX-NET Inst HQ 1, Voc FT, KARA; UVR-DeEcho-DeReverb | Ultimate Vocal Remover e autori dei modelli: il progetto UVR chiede di essere citato (MIT) |

@@ -2,6 +2,7 @@
 #include "../Source/Engine/Fft.h"
 #include "../Source/Engine/OverlapAdd.h"
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <random>
@@ -60,6 +61,37 @@ int main()
         stft.inverse ([&] (int f, int k, Cpx& x, Cpx& y) { x = a[(size_t) (f * stft.numBins() + k)]; y = b[(size_t) (f * stft.numBins() + k)]; }, ol.data(), orr.data());
         check (("STFT sinistro " + std::to_string (nFft)).c_str(), snr (l, ol), 100.0);
         check (("STFT destro " + std::to_string (nFft)).c_str(), snr (r, orr), 100.0);
+    }
+
+    // la strada veloce (Blood) deve dare gli stessi numeri di quella in C++, anche con un gruppo di trasformate incompleto
+    for (auto [nFft, hop, frames] : { std::array { 6144, 1024, 256 }, std::array { 7680, 1024, 257 }, std::array { 2048, 441, 801 }, std::array { 960, 240, 7 }, std::array { 672, 128, 20 } })
+    {
+        const int len = hop * (frames - 1);
+        std::vector<float> l ((size_t) len), r ((size_t) len);
+        for (auto& x : l) x = noise (rng);
+        for (auto& x : r) x = noise (rng);
+        std::vector<float> spectrum[2], audio[2];
+        double ms[2] {};
+        for (int fast = 0; fast < 2; ++fast)
+        {
+            StereoStft stft (nFft, hop, len, fast == 1);
+            if (fast == 1 && stft.usesBlood() != (Fft8::available() && nFft != 672)) { std::printf ("FAIL Blood non usato a %d\n", nFft); ++failures; }
+            const int bins = stft.numBins();
+            auto& s = spectrum[fast];
+            s.resize ((size_t) (stft.numFrames() * bins * 4));
+            audio[fast].resize ((size_t) len * 2);
+            for (int again = 0; again < 5; ++again)
+            {
+                const auto t = std::chrono::steady_clock::now();
+                stft.forward (l.data(), r.data(), [&] (int f, int k, Cpx x, Cpx y) { auto* p = s.data() + (ptrdiff_t) (f * bins + k) * 4; p[0] = x.re; p[1] = x.im; p[2] = y.re; p[3] = y.im; });
+                stft.inverse ([&] (int f, int k, Cpx& x, Cpx& y) { if (k == 0) return; const auto* p = s.data() + (ptrdiff_t) (f * bins + k) * 4; x = { p[0] * 0.7f, p[1] + 0.1f }; y = { p[2], p[3] * 0.5f }; }, audio[fast].data(), audio[fast].data() + len);
+                const double d = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t).count();
+                ms[fast] = again == 0 ? d : std::min (ms[fast], d);
+            }
+        }
+        check (("Blood e C++, spettro " + std::to_string (nFft)).c_str(), snr (spectrum[0], spectrum[1]), 120.0);
+        check (("Blood e C++, audio " + std::to_string (nFft)).c_str(), snr (audio[0], audio[1]), 120.0);
+        std::printf ("     andata e ritorno: C++ %.2f ms, Blood %.2f ms\n", ms[0], ms[1]);
     }
 
     for (int64_t length : { (int64_t) 1, (int64_t) 700, (int64_t) 1000, (int64_t) 54321 })
