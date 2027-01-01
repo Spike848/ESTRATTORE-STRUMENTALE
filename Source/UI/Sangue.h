@@ -123,6 +123,16 @@ namespace Sangue
         }
     };
 
+    /** A scale come 125% un'immagine a mezzo pixel verrebbe sfocata: allora conviene disegnare come sempre. */
+    inline bool onWholePixels (const juce::Graphics& g, const juce::Component& c)
+    {
+        // il punto nella finestra ha gia' dentro lo zoom del contenuto, che sta anche nella scala del disegno: va tolto una volta
+        const float px = const_cast<juce::Graphics&> (g).getInternalContext().getPhysicalPixelScaleFactor() / juce::jmax (0.01f, juce::Component::getApproximateScaleFactorForComponent (&c));
+        const auto at = c.getTopLevelComponent()->getLocalPoint (&c, juce::Point<float>()) * px;
+        const auto whole = [] (float v) { return std::abs (v - std::round (v)) < 0.02f; };
+        return whole (at.x) && whole (at.y);
+    }
+
     /** Lo stesso per un pulsante intero, finche' non chiede lui di ridisegnarsi. */
     class ReadyButton : public juce::CachedComponentImage
     {
@@ -130,11 +140,7 @@ namespace Sangue
         explicit ReadyButton (juce::Component& c) : owner (c) {}
         void paint (juce::Graphics& g) override
         {
-            // a scale come 125% un'immagine a mezzo pixel verrebbe sfocata: allora si disegna come sempre
-            const float px = g.getInternalContext().getPhysicalPixelScaleFactor();
-            const auto at = owner.getTopLevelComponent()->getLocalPoint (&owner, juce::Point<float>()) * px;
-            const auto whole = [] (float v) { return std::abs (v - std::round (v)) < 0.02f; };
-            if (whole (at.x) && whole (at.y)) ready.draw (g, owner.getLocalBounds(), {}, [this] (juce::Graphics& ig) { owner.paintEntireComponent (ig, true); }, owner.getAlpha());
+            if (onWholePixels (g, owner)) ready.draw (g, owner.getLocalBounds(), {}, [this] (juce::Graphics& ig) { owner.paintEntireComponent (ig, true); }, owner.getAlpha());
             else owner.paintEntireComponent (g, false);
         }
         bool invalidateAll() override                            { ready.clear(); return true; }
@@ -442,10 +448,11 @@ namespace Sangue
             const int h = juce::jmin (tall, juce::roundToInt (depth * (top ? 6.5f : 2.0f)) + 2), n = (w + 7) / 8 * 8;
             if (! g.clipRegionIntersects ((top ? r.withHeight ((float) h) : r.withTop (r.getBottom() - (float) h)).getSmallestIntegerContainer())) return;
             // le ultime 48 strisce restano pronte: a ogni quadro si confrontano solo pochi numeri
-            struct Strip { int w = 0, h = 0; bool top = false; float depth = 0.0f, corner = 0.0f; juce::Image img; };
+            struct Strip { int w = 0, h = 0, seed = 0; bool top = false; float depth = 0.0f, corner = 0.0f; juce::Image img; };
             static std::array<Strip, 48> strips;   // solo message thread
             static size_t oldest = 0;
-            const auto same = std::find_if (strips.begin(), strips.end(), [&] (const Strip& t) { return t.w == w && t.h == h && t.top == top && t.depth == depth && t.corner == corner; });
+            const int seed = (w * 37 + tall * 53) % 991;   // pannelli larghi uguale non colano uguale
+            const auto same = std::find_if (strips.begin(), strips.end(), [&] (const Strip& t) { return t.w == w && t.h == h && t.seed == seed && t.top == top && t.depth == depth && t.corner == corner; });
             juce::Image img = same != strips.end() ? same->img : juce::Image();
             if (! img.isValid())
             {
@@ -454,7 +461,7 @@ namespace Sangue
                 state.assign ((size_t) sangue_stato ((uint64_t) n), 0.0f);
                 room.assign ((size_t) (2 * (n + 16) * (h + 2)), 0.0f);
                 cells.assign ((size_t) (n * h), 0u);
-                state[0] = 1.0f + (float) (w * 37 % 991);
+                state[0] = 1.0f + (float) seed;
                 state[8] = -1.0f;
                 state[28] = 9.0f;
                 (top ? state[5] : state[11]) = depth;
@@ -470,7 +477,7 @@ namespace Sangue
                         for (int x = 0; x < w; ++x) line[x] = (float) x + 0.5f < in || (float) x + 0.5f > (float) w - in ? 0u : cells[(size_t) (y * n + x)];
                     }
                 }
-                strips[oldest] = { w, h, top, depth, corner, img };
+                strips[oldest] = { w, h, seed, top, depth, corner, img };
                 oldest = (oldest + 1) % strips.size();
             }
             juce::Graphics::ScopedSaveState ss (g);

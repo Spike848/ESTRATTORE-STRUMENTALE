@@ -105,6 +105,7 @@ public:
         for (auto* b : { &minButton, &maxButton, &closeButton }) { addAndMakeVisible (b); b->setTooltip (b->getName()); }
 
         addAndMakeVisible (options);
+        options.setCachedComponentImage (new Sangue::ReadyButton (options));   // sta accanto al sangue della barra: gia' pronta a ogni fotogramma
         options.onChange = [this] { refreshStatus(); };
         addChildComponent (banner);
         banner.text = utf8 ("Mancano i file dei modelli accanto al programma: la separazione non può partire.");

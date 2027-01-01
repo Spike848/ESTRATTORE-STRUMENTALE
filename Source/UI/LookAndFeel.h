@@ -780,14 +780,14 @@ public:
 
         auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height);
         auto track = bounds.withSizeKeepingCentre (bounds.getWidth(), 4.0f);
-        g.setColour (Palette::panelLight);
-        g.fillRect (track);
+        g.setColour (juce::Colour (0xff050304));
+        g.fillRoundedRectangle (track, 2.0f);
         g.setColour (Palette::outline);
-        g.drawRect (track, 1.0f);
+        g.drawRoundedRectangle (track, 2.0f, 1.0f);
 
         auto filled = track.withRight (sliderPos);
-        g.setColour (Palette::textDim);
-        g.fillRect (filled);
+        g.setGradientFill (juce::ColourGradient (Palette::fireRed, track.getX(), 0.0f, Palette::fireOrange, track.getRight(), 0.0f, false));
+        g.fillRoundedRectangle (filled, 2.0f);
 
         // marker 0 dB, solo se lo 0 e' dentro il range
         if (s.getMinimum() < 0.0 && s.getMaximum() > 0.0)
@@ -799,7 +799,7 @@ public:
 
         auto thumb = juce::Rectangle<float> (8.0f, 16.0f).withCentre ({ sliderPos, track.getCentreY() });
         g.setColour (Palette::text);
-        g.fillRect (thumb);
+        g.fillRoundedRectangle (thumb, 2.5f);
         if (s.hasKeyboardFocus (false))
         {
             g.setColour (Palette::focus);

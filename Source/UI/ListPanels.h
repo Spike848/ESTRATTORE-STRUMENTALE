@@ -105,6 +105,17 @@ public:
             {
                 g.setGradientFill (ColourGradient (Palette::fireRed, track.getX(), 0.0f, Palette::fireOrange, track.getRight(), 0.0f, false));
                 g.fillRoundedRectangle (fill, 2.5f);
+                if (job.progress.fraction > 0.0)
+                {
+                    for (float x = track.getX() + 9.0f; x < fill.getRight() - 6.0f; x += 23.0f)   // cola sotto la barra, a passi non tutti uguali
+                    {
+                        const float k = 0.5f + 0.5f * std::sin (x * 1.7f), w = 1.6f + 1.2f * k;
+                        g.fillRoundedRectangle (x + 9.0f * k, track.getCentreY(), w, 4.0f + 3.5f * k, w * 0.5f);
+                    }
+                    g.fillEllipse (Rectangle<float> (9.0f, 9.0f).withCentre ({ fill.getRight() - 2.0f, track.getCentreY() }));
+                    g.setColour (Sangue::bone.withAlpha (0.85f));
+                    g.fillEllipse (Rectangle<float> (2.4f, 2.4f).withCentre ({ fill.getRight() - 3.4f, track.getCentreY() - 1.6f }));
+                }
             }
         }
     }
@@ -208,9 +219,7 @@ public:
         }
         if (rows.isEmpty())
         {
-            g.setColour (Palette::textDim);
-            g.setFont (font (14.0f));
-            g.drawFittedText ("Nessuna canzone in coda.\nAggiungine una: la separazione parte da sola.", viewport.getBounds().reduced (16, 4), Justification::centred, 3, 1.0f);
+            paintEmpty (g, "Nessuna canzone in coda.\nAggiungine una: la separazione parte da sola.", viewport.getBounds());
         }
     }
     void resized() override
@@ -310,9 +319,7 @@ public:
         }
         if (entries.empty())
         {
-            g.setColour (Palette::textDim);
-            g.setFont (font (14.0f));
-            g.drawFittedText (utf8 ("La libreria è vuota.\nQui trovi le canzoni già separate."), list.getBounds().reduced (16, 4), Justification::centred, 3, 1.0f);
+            paintEmpty (g, utf8 ("La libreria è vuota.\nQui trovi le canzoni già separate."), list.getBounds());
         }
     }
     void resized() override

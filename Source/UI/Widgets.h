@@ -86,6 +86,23 @@ inline void caption (Graphics& g, const String& text, Rectangle<int> r)
     g.drawText (text, r, Justification::centredLeft, true);
 }
 
+/** Un riquadro senza niente dentro: il cuore fermo e quasi spento, e sotto la frase. */
+inline void paintEmpty (Graphics& g, const String& text, Rectangle<int> area)
+{
+    if (area.getHeight() > 170)
+    {
+        auto box = area.withSizeKeepingCentre (area.getWidth(), 150);
+        const auto at = box.removeFromTop (98).toFloat();
+        g.beginTransparencyLayer (0.55f);
+        Sangue::heart (g, { at.getCentreX(), at.getY() + 52.0f }, 64.0f, 0.0f, 0.0f);
+        g.endTransparencyLayer();
+        area = box;
+    }
+    g.setColour (Palette::textDim);
+    g.setFont (font (14.0f));
+    g.drawFittedText (text, area.reduced (16, 4), Justification::centred, 3, 1.0f);
+}
+
 //==============================================================================
 /** Gruppo di scelte affiancate, come i modi dell'analizzatore di BACKQUALIZER: quella attiva e' viola. */
 class SegmentBar : public Component
@@ -228,8 +245,10 @@ public:
     void excite (float amount) { base = amount; if (! highlighted) vein.excite (amount); }
     void resized() override
     {
-        const bool roomy = getHeight() > 100;
-        vein.set (roomy ? getLocalBounds() : Rectangle<int>(), { .film = 9.0f, .drops = 3.0f, .heart = heart(), .size = 62.0f, .pool = 8.0f, .cell = 1.0f, .corner = Ui::panelRadius });
+        const float size = heartSize();
+        // quadretti da due punti: un quarto del lavoro; il cuore e' abbastanza grande da restare nitido. Nella finestra bassa da uno
+        vein.set (getLocalBounds(), { .film = 3.0f + size * 0.07f, .drops = 1.0f + size * 0.02f, .heart = heart(), .size = size, .pool = 2.0f + size * 0.07f,
+                                      .cell = hinted() ? 2.0f : 1.0f, .corner = Ui::panelRadius });
         under.clear();
         above.clear();
     }
@@ -262,28 +281,16 @@ private:
         g.fillPath (dashed);
 
         const String title = highlighted ? String ("Lascia qui: parte subito") : String ("Trascina qui le tue canzoni");
-        const String hint = "oppure fai clic per sceglierle: WAV, MP3, FLAC, M4A, OGG e altri formati";
-        const bool compact = r.getHeight() < 104.0f;
-        if (compact)
+        const float left = heart().x + heartSize() * 0.55f + (hinted() ? 20.0f : 10.0f);
+        auto box = r.withTrimmedLeft (left).withSizeKeepingCentre (r.getWidth() - left, hinted() ? 46.0f : 24.0f);
+        g.setColour (Palette::text);
+        g.setFont (font (hinted() ? 19.0f : 15.0f, true));
+        g.drawText (title, box.removeFromTop (hinted() ? 27.0f : 24.0f), Justification::centredLeft, true);
+        if (hinted())
         {
-            const float tw = widthOf (font (15.0f, true), title), x = r.getCentreX() - (tw + 38.0f) * 0.5f;
-            const auto line = r.withX (x).withWidth (tw + 42.0f);
-            disc (g, Rectangle<float> (28.0f, 28.0f).withCentre ({ line.getX() + 14.0f, line.getCentreY() }), hot);
-            g.setColour (Palette::text);
-            g.setFont (font (15.0f, true));
-            g.drawText (title, line.withTrimmedLeft (38.0f), Justification::centredLeft, false);
-        }
-        else
-        {
-            auto box = r.withSizeKeepingCentre (r.getWidth() - 40.0f, 106.0f).translated (0.0f, 9.0f);
-            box.removeFromTop (54.0f);   // qui batte il cuore
-            box.removeFromTop (8.0f);
-            g.setColour (Palette::text);
-            g.setFont (font (17.0f, true));
-            g.drawText (title, box.removeFromTop (23.0f), Justification::centred, true);
-            g.setColour (Palette::textDim);
+            g.setColour (Palette::text.withAlpha (0.80f));   // piu' chiara del solito: dietro cadono le gocce
             g.setFont (font (13.0f));
-            g.drawText (hint, box, Justification::centred, true);
+            g.drawText (hintText, box.withTrimmedRight (16.0f), Justification::centredLeft, true);
         }
         if (hasKeyboardFocus (false)) StudioLookAndFeel::drawFocusRing (g, getLocalBounds().toFloat(), Ui::panelRadius);
     }
@@ -291,12 +298,15 @@ private:
     Sangue::Vita vein { *this };
     Sangue::Ready under, above;
     float base = 0.0f;
-    Point<float> heart() const { return { (float) getWidth() * 0.5f, (float) getHeight() * 0.5f - 18.0f }; }
-    static void disc (Graphics& g, Rectangle<float> r, bool hot)
+    static constexpr const char* hintText = "oppure fai clic per sceglierle: WAV, MP3, FLAC, M4A, OGG e altri formati";
+    bool hinted() const { return getHeight() > 90 && (float) getWidth() > widthOf (font (13.0f), hintText) + 170.0f; }   // c'e' posto per la seconda riga, accanto al cuore
+    float heartSize() const { return jlimit (30.0f, 112.0f, (float) getHeight() * (hinted() ? 0.64f : 0.56f)); }
+    /** A sinistra della scritta: insieme stanno in mezzo. */
+    Point<float> heart() const
     {
-        g.setColour (hot ? Palette::fireOrange : Palette::fireOrange.withAlpha (0.16f));
-        g.fillEllipse (r);
-        Ui::drawIcon (g, "note", r.reduced (r.getWidth() * 0.27f), hot ? Colours::black : Palette::fireOrange);
+        const float w = (float) getWidth(), h = (float) getHeight(), size = heartSize();
+        const float text = hinted() ? widthOf (font (13.0f), hintText) : widthOf (font (15.0f, true), "Trascina qui le tue canzoni");
+        return { jmax (20.0f + size * 0.5f, (w - text - size - 20.0f) * 0.5f + size * 0.5f), h * 0.5f + size * 0.10f };
     }
     bool highlighted = false;
 };
@@ -409,6 +419,21 @@ public:
         if (state != StemPlayer::State::ready)
         {
             const bool failed = state == StemPlayer::State::failed;
+            if (r.getHeight() > 80.0f)   // niente da ascoltare: il tracciato e' quasi piatto
+            {
+                const float y = r.getY() + r.getHeight() * 0.74f, k = jmin (24.0f, r.getHeight() * 0.17f);
+                Path p;
+                p.startNewSubPath (r.getX() + 14.0f, y);
+                for (float c : { 0.2f, 0.8f })
+                {
+                    const float x = r.getX() + r.getWidth() * c;
+                    for (auto [dx, dy] : { std::pair { -34.0f, 0.0f }, { -27.0f, -0.18f }, { -20.0f, 0.0f }, { -9.0f, 0.0f }, { -6.0f, 0.2f }, { 0.0f, -1.0f }, { 6.0f, 0.55f }, { 10.0f, 0.0f }, { 22.0f, 0.0f }, { 30.0f, -0.28f }, { 39.0f, 0.0f } })
+                        p.lineTo (x + dx, y + dy * k);
+                }
+                p.lineTo (r.getRight() - 14.0f, y);
+                g.setColour (failed ? Palette::mute.withAlpha (0.35f) : Sangue::deep.withAlpha (0.9f));
+                g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+            }
             g.setColour (failed ? Palette::mute.brighter (0.3f) : Palette::textDim);
             g.setFont (font (14.0f));
             g.drawFittedText (failed ? player.error() : state == StemPlayer::State::loading ? String ("Apro le tracce...")

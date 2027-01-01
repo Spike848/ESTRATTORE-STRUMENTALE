@@ -156,7 +156,9 @@ pub fn passo(mut s: [f32], width: u64, height: u64, dt: f32) -> u32 {
                     let run = std.num.max(0.0f32, std.f32.sin(x * 0.118f32 + 2.1f32 * std.f32.sin(x * 0.037f32 + s[0]) + time * 0.02f32))
                     let r2 = run * run
                     let r4 = r2 * r2
-                    s[gs + j] = wave + r4 * r4 * r2 * (1.5f32 + 1.5f32 * std.f32.sin(x * 0.029f32 + time * 0.17f32 + s[0]))
+                    let c = std.f32.clamp((run - 0.80f32) / 0.17f32, 0.0f32, 1.0f32)
+                    // Wide where it leaves the film, then a finger with a round end.
+                    s[gs + j] = wave + (0.45f32 * r4 * r2 + 0.85f32 * c * c * (3.0f32 - 2.0f32 * c)) * (1.5f32 + 1.5f32 * std.f32.sin(x * 0.029f32 + time * 0.17f32 + s[0]))
                 }
             }
             k = k + 8u64
@@ -214,7 +216,7 @@ pub fn passo(mut s: [f32], width: u64, height: u64, dt: f32) -> u32 {
 
     let near = film > 0.0f32 && s[8] >= 0.0f32 && s[8] < film * 7.0f32
     let pool = s[11]
-    let lively = near || level > 0.02f32 || (s[4] > 0.0f32 && std.f32.abs(s[18] + 0.37f32 * s[26] - s[25]) > 0.02f32) || (pool > 0.0f32 && s[28] < 0.9f32)
+    let lively = near || level > 0.02f32 || (s[4] > 0.0f32 && std.f32.abs(s[18] + 0.37f32 * s[26] - s[25]) > 0.05f32) || (pool > 0.0f32 && s[28] < 0.9f32)
     let i: u64 = 0u64
     while i < DROPS {
         let d = base + i * EACH
@@ -271,10 +273,10 @@ const DITHER: [f32; 32] = [
     0.953125f32, 0.453125f32, 0.828125f32, 0.328125f32, 0.984375f32, 0.484375f32, 0.859375f32, 0.359375f32,
 ]
 
-/// Paints one tile of the state, `wide` cells from `x0` on: rows down to `end` hold liquid, those from there to
-/// `old` are wiped. Says in `box` which cells changed (left, top, right, bottom); false if none did.
+/// Paints the rows `lo` to `hi` of one tile of the state, `wide` cells from `x0` on. Says in `box` which cells
+/// changed (left, top, right, bottom); false if none did.
 @overflow(wrap)
-priv fn tile(s: [f32], width: u64, height: u64, x0: u64, wide: u64, end: u64, old: u64, mut room: [f32], mut out: [u32], mut box: [u32]) -> bool {
+priv fn tile(s: [f32], width: u64, height: u64, x0: u64, wide: u64, lo: u64, hi: u64, mut room: [f32], mut out: [u32], mut box: [u32]) -> bool {
     let base = first(width)
     let ramp = [0.0f32, 1.0f32, 2.0f32, 3.0f32, 4.0f32, 5.0f32, 6.0f32, 7.0f32]
     let steps = std.simd.f32x8.from_array(ramp)
@@ -282,9 +284,13 @@ priv fn tile(s: [f32], width: u64, height: u64, x0: u64, wide: u64, end: u64, ol
     let one = all(1.0f32)
     let across = wide + 16u64
     // Its second half is the heart: how high it stands, in cells, and 64 for each kind of thing it is made of.
-    let half = across * (end + 2u64)
-    let k: u64 = 0u64
-    while k < half {
+    let half = across * (height + 2u64)
+    // The slopes want a row more on both sides.
+    let from = if lo > 0u64 { lo - 1u64 } else { 0u64 }
+    let end = std.num.min(hi + 1u64, height)
+    let k = from * across
+    let stop = (end + 2u64) * across
+    while k < stop {
         std.simd.f32x8.store_slice(zero, mut room, k)
         std.simd.f32x8.store_slice(zero, mut room, half + k)
         k = k + 8u64
@@ -292,7 +298,7 @@ priv fn tile(s: [f32], width: u64, height: u64, x0: u64, wide: u64, end: u64, ol
 
     // How thick the liquid is over each cell: 1 is its edge. Eight cells more on both sides, for the slopes.
     let film = s[5]
-    let y: u64 = 0u64
+    let y = from
     while y < end {
         let row = (y + 1u64) * across
         let fy = y.to_f32() + 0.5f32
@@ -307,19 +313,19 @@ priv fn tile(s: [f32], width: u64, height: u64, x0: u64, wide: u64, end: u64, ol
         }
         y = y + 1u64
     }
-    if s[11] > 0.0f32 { pool(s, width, height, x0, across, mut room) }
+    if s[11] > 0.0f32 { pool(s, height, from, end, x0, across, mut room) }
     let beating = s[4] > 0.0f32 && beside(s, x0, wide)
-    if beating { heart(s, width, end, x0, across, steps, mut room, half) }
+    if beating { heart(s, width, from, end, x0, across, steps, mut room, half) }
     let i: u64 = 0u64
     while i < DROPS {
         let d = base + i * EACH
-        if s[d + 5u64] > 0.0f32 && touches(s, d, x0, wide) { drop(s[d..d + EACH], width, end, x0, across, steps, mut room) }
+        if s[d + 5u64] > 0.0f32 && touches(s, d, x0, wide) { drop(s[d..d + EACH], width, from, end, x0, across, steps, mut room) }
         i = i + 1u64
     }
 
     // From thickness to a rounded height, whose slope takes the light.
-    k = 0u64
-    while k < half {
+    k = from * across
+    while k < stop {
         let f = at(room, k)
         if std.simd.boolx8.any(f > one) {
             let t = std.simd.f32x8.max(zero, one - one / std.simd.f32x8.max(f, one))
@@ -333,81 +339,70 @@ priv fn tile(s: [f32], width: u64, height: u64, x0: u64, wide: u64, end: u64, ol
     let right: u64 = 0u64
     let top: u64 = height
     let low: u64 = 0u64
-    let last = std.num.max(end, old)
+    let small = s[4] < 44.0f32
     // The beat lights up what is around the heart.
     let ray = if s[4] > 0.0f32 { 1.0f32 / (RAY * s[4]) } else { 0.0f32 }
     let shining = s[4] > 0.0f32 && s[18] > 0.0f32
-    y = 0u64
-    while y < last {
+    y = lo
+    while y < hi {
         let x: u64 = 0u64
-        if y < end {
-            let row = (y + 1u64) * across + 8u64
-            let grain = std.simd.f32x8.load_slice(DITHER[..], (y % 4u64) * 8u64)
-            // Deep blood is darker.
-            let deep = if s[11] > 0.0f32 { 0.30f32 * std.f32.clamp((y.to_f32() - height.to_f32() + s[11]) / s[11], 0.0f32, 1.0f32) } else { 0.0f32 }
-            // The top row has the film above it, not air.
-            let up = if y == 0u64 && film > 0.0f32 { row } else { row - across }
-            let down = if y + 1u64 == height { row } else { row + across }
-            while x < wide {
-                let z = at(room, row + x)
-                let ink = std.simd.u32x8.splat(0u32)
-                if beating {
-                    let v = at(room, half + row + x)
-                    if std.simd.boolx8.any(v > zero) {
-                        ink = std.simd.u32x8.select(v > zero, flesh(v, at(room, half + row + x - 1u64), at(room, half + row + x + 1u64), at(room, half + row - across + x), at(room, half + row + across + x), grain, s[18], s[19]), ink)
-                    }
+        let row = (y + 1u64) * across + 8u64
+        let grain = std.simd.f32x8.load_slice(DITHER[..], (y % 4u64) * 8u64)
+        // Deep blood is darker.
+        let deep = if s[11] > 0.0f32 { 0.30f32 * std.f32.clamp((y.to_f32() - height.to_f32() + s[11]) / s[11], 0.0f32, 1.0f32) } else { 0.0f32 }
+        // The top row has the film above it, not air.
+        let up = if y == 0u64 && film > 0.0f32 { row } else { row - across }
+        let down = if y + 1u64 == height { row } else { row + across }
+        while x < wide {
+            let z = at(room, row + x)
+            let ink = std.simd.u32x8.splat(0u32)
+            if beating {
+                let v = at(room, half + row + x)
+                if std.simd.boolx8.any(v > zero) {
+                    ink = std.simd.u32x8.select(v > zero, flesh(v, at(room, half + row + x - 1u64), at(room, half + row + x + 1u64), at(room, half + row - across + x), at(room, half + row + across + x), if small { all(0.5f32) } else { grain }, s[18] + (if small { 0.9f32 } else { 0.0f32 }), s[19]), ink)
                 }
-                if std.simd.boolx8.any(z > all(0.02f32)) {
-                    let nx = (at(room, row + x - 1u64) - at(room, row + x + 1u64)) * all(3.2f32)
-                    let ny = (at(room, up + x) - at(room, down + x)) * all(3.2f32)
-                    let size = one / std.simd.f32x8.sqrt(nx * nx + ny * ny + one)
-                    // Light from the upper left, and a small hard shine.
-                    let lit = (all(0.62f32) - nx * all(0.46f32) - ny * all(0.63f32)) * size
-                    let a = std.simd.f32x8.max(zero, lit)
-                    let b = a * a
-                    let c = b * b
-                    let shine = c * c * c * c
-                    let glow = all(0.10f32 + s[19] * 0.08f32 - deep)
-                    if shining {
-                        let far = (all((x0 + x).to_f32() + 0.5f32 - s[2]) + steps) * all(ray)
-                        let g = std.simd.f32x8.max(zero, one - far * far)
-                        glow = glow + g * g * all(s[18] * 0.10f32)
-                    }
-                    let tone = glow + a * all(0.62f32) + shine * all(1.25f32) + std.simd.f32x8.min(z, one) * all(0.10f32) + (grain - all(0.5f32)) * all(0.20f32)
-                    let under = ink
-                    ink = std.simd.u32x8.splat(0xff2a0710u32)
-                    ink = std.simd.u32x8.select(tone > all(0.18f32), std.simd.u32x8.splat(0xff560f20u32), ink)
-                    ink = std.simd.u32x8.select(tone > all(0.33f32), std.simd.u32x8.splat(0xff94142bu32), ink)
-                    ink = std.simd.u32x8.select(tone > all(0.50f32), std.simd.u32x8.splat(0xffc41a35u32), ink)
-                    ink = std.simd.u32x8.select(tone > all(0.66f32), std.simd.u32x8.splat(0xffdc1f3au32), ink)
-                    ink = std.simd.u32x8.select(tone > all(0.92f32), std.simd.u32x8.splat(0xfff4475fu32), ink)
-                    ink = std.simd.u32x8.select(tone > all(1.18f32), std.simd.u32x8.splat(0xffff93aeu32), ink)
-                    ink = std.simd.u32x8.select(tone > all(1.42f32), std.simd.u32x8.splat(0xfffff3ecu32), ink)
-                    ink = std.simd.u32x8.select(z > all(0.02f32), ink, under)
-                }
-                let to = y * width + x0 + x
-                let was = std.simd.u32x8.load_slice(out, to)
-                if std.simd.boolx8.any(ink != was) {
-                    std.simd.u32x8.store_slice(ink, mut out, to)
-                    left = std.num.min(left, x)
-                    right = std.num.max(right, x + 8u64)
-                    top = std.num.min(top, y)
-                    low = y + 1u64
-                }
-                x = x + 8u64
             }
-        } else {
-            while x < wide {
-                let to = y * width + x0 + x
-                if std.simd.boolx8.any(std.simd.u32x8.load_slice(out, to) != std.simd.u32x8.splat(0u32)) {
-                    std.simd.u32x8.store_slice(std.simd.u32x8.splat(0u32), mut out, to)
-                    left = std.num.min(left, x)
-                    right = std.num.max(right, x + 8u64)
-                    top = std.num.min(top, y)
-                    low = y + 1u64
+            if std.simd.boolx8.any(z > all(0.02f32)) {
+                let nx = (at(room, row + x - 1u64) - at(room, row + x + 1u64)) * all(3.2f32)
+                let ny = (at(room, up + x) - at(room, down + x)) * all(3.2f32)
+                let size = one / std.simd.f32x8.sqrt(nx * nx + ny * ny + one)
+                // Light from the upper left, and a small hard shine.
+                let lit = (all(0.62f32) - nx * all(0.46f32) - ny * all(0.63f32)) * size
+                let a = std.simd.f32x8.max(zero, lit)
+                let b = a * a
+                let c = b * b
+                let shine = c * c * c * c
+                let glow = all(0.10f32 + s[19] * 0.08f32 - deep)
+                if shining {
+                    let far = (all((x0 + x).to_f32() + 0.5f32 - s[2]) + steps) * all(ray)
+                    let g = std.simd.f32x8.max(zero, one - far * far)
+                    glow = glow + g * g * all(s[18] * 0.10f32)
                 }
-                x = x + 8u64
+                // Wet: the light comes back from below, just inside the edge.
+                let g = std.simd.f32x8.min(one, std.simd.f32x8.max(zero, (ny * all(0.85f32) + nx * all(0.35f32)) * size))
+                let back = g * (one - g) * all(0.85f32)
+                let tone = glow + back + a * all(0.62f32) + shine * all(1.25f32) + std.simd.f32x8.min(z, one) * all(0.10f32) + (grain - all(0.5f32)) * all(0.20f32)
+                let under = ink
+                ink = std.simd.u32x8.splat(0xff2a0710u32)
+                ink = std.simd.u32x8.select(tone > all(0.18f32), std.simd.u32x8.splat(0xff560f20u32), ink)
+                ink = std.simd.u32x8.select(tone > all(0.33f32), std.simd.u32x8.splat(0xff94142bu32), ink)
+                ink = std.simd.u32x8.select(tone > all(0.50f32), std.simd.u32x8.splat(0xffc41a35u32), ink)
+                ink = std.simd.u32x8.select(tone > all(0.66f32), std.simd.u32x8.splat(0xffdc1f3au32), ink)
+                ink = std.simd.u32x8.select(tone > all(0.92f32), std.simd.u32x8.splat(0xfff4475fu32), ink)
+                ink = std.simd.u32x8.select(tone > all(1.18f32), std.simd.u32x8.splat(0xffff93aeu32), ink)
+                ink = std.simd.u32x8.select(tone > all(1.42f32), std.simd.u32x8.splat(0xfffff3ecu32), ink)
+                ink = std.simd.u32x8.select(z > all(0.02f32), ink, under)
             }
+            let to = y * width + x0 + x
+            let was = std.simd.u32x8.load_slice(out, to)
+            if std.simd.boolx8.any(ink != was) {
+                std.simd.u32x8.store_slice(ink, mut out, to)
+                left = std.num.min(left, x)
+                right = std.num.max(right, x + 8u64)
+                top = std.num.min(top, y)
+                low = y + 1u64
+            }
+            x = x + 8u64
         }
         y = y + 1u64
     }
@@ -427,27 +422,35 @@ priv fn touches(s: [f32], d: u64, x0: u64, wide: u64) -> bool {
     s[d] + reach > x0.to_f32() && s[d] - reach < (x0 + wide).to_f32()
 }
 
-/// The first row below all the liquid of a tile.
+/// The first row below the film of a tile.
 @overflow(wrap)
-priv fn depth(s: [f32], width: u64, height: u64, x0: u64, wide: u64) -> u64 {
-    let most: f32 = 0.0f32
-    if s[5] > 0.0f32 {
-        let high = all(0.0f32)
-        let x: u64 = 0u64
-        while x < wide + 16u64 {
-            high = std.simd.f32x8.max(high, at(s, FILM - 8u64 + x0 + x))
-            x = x + 8u64
-        }
-        most = std.simd.f32x8.reduce_max(high) + 1.0f32
+priv fn depth(s: [f32], height: u64, x0: u64, wide: u64) -> u64 {
+    let high = all(0.0f32)
+    let x: u64 = 0u64
+    while x < wide + 16u64 {
+        high = std.simd.f32x8.max(high, at(s, FILM - 8u64 + x0 + x))
+        x = x + 8u64
     }
-    if s[4] > 0.0f32 && beside(s, x0, wide) { most = std.num.max(most, s[3] + s[4] * 0.75f32 + 2.0f32) }
-    if s[11] > 0.0f32 { most = height.to_f32() }
-    let base = first(width)
-    for i in 0u64..DROPS {
-        let d = base + i * EACH
-        if s[d + 5u64] > 0.0f32 && touches(s, d, x0, wide) { most = std.num.max(most, s[d + 1u64] + s[d + 4u64] * 3.0f32 + 3.0f32) }
+    std.num.min((std.simd.f32x8.reduce_max(high) + 2.0f32).to_u64(), height)
+}
+
+/// Rows are reckoned in BANDS bands, one bit each: those from `top` to `low`.
+const BANDS: u64 = 24u64
+@inline(always)
+@overflow(wrap)
+priv fn bands(top: f32, low: f32, height: u64) -> u32 {
+    let tall = (height + BANDS - 1u64) / BANDS
+    let h = height.to_f32()
+    if low <= 0.0f32 || top >= h || low <= top { return 0u32 }
+    let a = std.num.max(top, 0.0f32).to_u64() / tall
+    let b = (std.num.min(low, h).to_u64() + tall - 1u64) / tall
+    let mask: u32 = 0u32
+    let bit: u32 = 1u32
+    for i in 0u64..BANDS {
+        if i >= a && i < b { mask = mask | bit }
+        bit = bit * 2u32
     }
-    std.f32.clamp(most, 0.0f32, height.to_f32()).to_u64()
+    mask
 }
 
 @inline(always)
@@ -465,10 +468,43 @@ pub fn dipingi(s: [f32], width: u64, height: u64, mut room: [f32], mut out: [u32
     let x: u64 = 0u64
     while x < width {
         let wide = std.num.min(TILE, width - x)
-        tile(s, width, height, x, wide, depth(s, width, height, x, wide), height, mut room, mut out, mut box[..])
+        tile(s, width, height, x, wide, 0u64, height, mut room, mut out, mut box[..])
         x = x + TILE
     }
     1u32
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn cells_in(a: u32, b: u32, c: u32, d: u32) -> u32 { (c - a) * (d - b) }
+
+/// Adds a changed part to the `many` in `boxes`: together with one of them when the two in one box are hardly larger
+/// than apart, or when there is room for no more than `most`. Says how many they are now.
+@overflow(wrap)
+priv fn note(mut boxes: [u32], many: u64, most: u64, box: [u32]) -> u64 {
+    let best = many
+    let least: u32 = 4294967295u32
+    let own = cells_in(box[0], box[1], box[2], box[3])
+    for i in 0u64..many {
+        let b = 4u64 * i
+        let whole = cells_in(std.num.min(boxes[b], box[0]), std.num.min(boxes[b + 1u64], box[1]), std.num.max(boxes[b + 2u64], box[2]), std.num.max(boxes[b + 3u64], box[3]))
+        let apart = own + cells_in(boxes[b], boxes[b + 1u64], boxes[b + 2u64], boxes[b + 3u64])
+        let more = if whole > apart { whole - apart } else { 0u32 }
+        if more < least && (many == most || more <= apart / 4u32) {
+            least = more
+            best = i
+        }
+    }
+    let b = 4u64 * best
+    if best == many {
+        for j in 0u64..4u64 { boxes[b + j] = box[j] }
+        return many + 1u64
+    }
+    boxes[b] = std.num.min(boxes[b], box[0])
+    boxes[b + 1u64] = std.num.min(boxes[b + 1u64], box[1])
+    boxes[b + 2u64] = std.num.max(boxes[b + 2u64], box[2])
+    boxes[b + 3u64] = std.num.max(boxes[b + 3u64], box[3])
+    many
 }
 
 /// Brings `out`, drawn here before, up to date: only where something moved enough to be seen. `boxes` gets the parts
@@ -489,85 +525,97 @@ pub fn ridipingi(mut s: [f32], width: u64, height: u64, mut room: [f32], mut out
     while n < tiles(width) {
         let x0 = n * TILE
         let wide = std.num.min(TILE, width - x0)
-        // What was drawn: first empty row, beat, level, whether a drop was there.
+        // What was drawn: first row without film, beat, level, the bands where drops were, when the pool last heaved.
         let t = shown + width + KEPT * n
         let near = s[4] > 0.0f32 && s[2] + s[4] * RAY > x0.to_f32() && s[2] - s[4] * RAY < (x0 + wide).to_f32()
-        let wet = false
+        let beat = s[18] + 0.37f32 * s[26]
+        let held = s[4] > 0.0f32 && beside(s, x0, wide)
+        // The light changes: everything in the tile does.
+        let lit = fresh || std.f32.abs(s[19] - s[t + 2u64]) > (if held { 0.04f32 } else { 0.12f32 }) || (near && std.f32.abs(beat - s[t + 1u64]) > (if held { 0.05f32 } else { 0.15f32 }))
+        let drops: u32 = 0u32
         for i in 0u64..DROPS {
-            if s[base + i * EACH + 5u64] > 0.0f32 && touches(s, base + i * EACH, x0, wide) { wet = true }
-        }
-        let due = fresh || wet || s[t + 3u64] != 0.0f32
-        if near && std.f32.abs(s[18] + 0.37f32 * s[26] - s[t + 1u64]) > 0.02f32 { due = true }
-        if s[11] > 0.0f32 {
-            // The pool heaves slowly; a drop sends a ripple through it.
-            let gone = s[16] - s[t + 4u64]
-            if gone > 0.45f32 || gone < 0.0f32 { due = true }
-            if s[28] < 0.9f32 && s[27] + 60.0f32 > x0.to_f32() && s[27] - 60.0f32 < (x0 + wide).to_f32() { due = true }
-        }
-        if std.f32.abs(s[19] - s[t + 2u64]) > (if near { 0.01f32 } else { 0.05f32 }) { due = true }
-        if !due && s[5] > 0.0f32 {
-            let moved = all(0.0f32)
-            let x: u64 = 0u64
-            while x < wide {
-                moved = std.simd.f32x8.max(moved, std.simd.f32x8.abs(at(s, FILM + x0 + x) - at(s, shown + x0 + x)))
-                x = x + 8u64
+            let d = base + i * EACH
+            if s[d + 5u64] > 0.0f32 && touches(s, d, x0, wide) {
+                let reach = s[d + 4u64] * 3.0f32 + 3.0f32
+                drops = drops | bands(s[d + 1u64] - std.num.max(s[d + 6u64], reach) - 2.0f32, s[d + 1u64] + reach, height)
             }
-            due = std.simd.boolx8.any(moved > all(0.15f32))
         }
-        if due {
-            let end = depth(s, width, height, x0, wide)
-            let old = if fresh { height } else { s[t].to_u64() }
-            let changed = tile(s, width, height, x0, wide, end, old, mut room, mut out, mut box[..])
-            let x: u64 = 0u64
-            while x < wide {
-                std.simd.f32x8.store_slice(at(s, FILM + x0 + x), mut s, shown + x0 + x)
-                x = x + 8u64
-            }
-            s[t] = end.to_f32()
-            s[t + 1u64] = s[18] + 0.37f32 * s[26]
-            s[t + 4u64] = s[16]
+        let due = drops | s[t + 3u64].to_u32()
+        if lit {
+            s[t + 1u64] = beat
             s[t + 2u64] = s[19]
-            s[t + 3u64] = if wet { 1.0f32 } else { 0.0f32 }
-            if changed {
-                // Side by side and about as deep: one box.
-                let joined = false
-                if many > 0u64 {
-                    let b = 4u64 * (many - 1u64)
-                    let apart = box[0] > boxes[b + 2u64] + 16u32
-                    let deeper = if box[3] > boxes[b + 3u64] { box[3] - boxes[b + 3u64] } else { boxes[b + 3u64] - box[3] }
-                    if !apart && deeper <= 6u32 {
-                        boxes[b + 1u64] = std.num.min(boxes[b + 1u64], box[1])
-                        boxes[b + 2u64] = box[2]
-                        boxes[b + 3u64] = std.num.max(boxes[b + 3u64], box[3])
-                        joined = true
-                    }
+            if held { due = due | bands(s[3] - s[4] * 0.95f32 - 2.0f32, s[3] + s[4] * 0.75f32 + 2.0f32, height) }
+        }
+        if s[5] > 0.0f32 {
+            let film = lit
+            if !film {
+                let moved = all(0.0f32)
+                let x: u64 = 0u64
+                while x < wide {
+                    moved = std.simd.f32x8.max(moved, std.simd.f32x8.abs(at(s, FILM + x0 + x) - at(s, shown + x0 + x)))
+                    x = x + 8u64
                 }
-                if !joined {
-                    for j in 0u64..4u64 { boxes[4u64 * many + j] = box[j] }
-                    many = many + 1u64
+                film = std.simd.boolx8.any(moved > all(0.15f32))
+            }
+            if film {
+                let end = depth(s, height, x0, wide).to_f32()
+                due = due | bands(0.0f32, std.num.max(end, s[t]), height)
+                s[t] = end
+                let x: u64 = 0u64
+                while x < wide {
+                    std.simd.f32x8.store_slice(at(s, FILM + x0 + x), mut s, shown + x0 + x)
+                    x = x + 8u64
                 }
             }
+        }
+        if s[11] > 0.0f32 {
+            // The pool heaves slowly, all of it at once so that in between nothing is owed; a drop sends a ripple through it.
+            let gone = s[16] - s[t + 4u64]
+            let heaves = gone > 0.45f32 || gone < 0.0f32
+            let ripples = s[28] < 0.95f32 && std.f32.abs(s[27] - (x0 + wide / 2u64).to_f32()) < s[28] * 70.0f32 + 16.0f32 + wide.to_f32() * 0.5f32
+            if lit || heaves || ripples { due = due | bands(height.to_f32() - s[11] * 1.6f32 - 4.0f32, height.to_f32(), height) }
+            if fresh || heaves { s[t + 4u64] = s[16] }
+        }
+        s[t + 3u64] = drops.to_f32()
+        if fresh { due = 16777215u32 }
+        // Each run of bands by itself.
+        let tall = (height + BANDS - 1u64) / BANDS
+        let b: u64 = 0u64
+        while due != 0u32 {
+            while due % 2u32 == 0u32 { due = due / 2u32; b = b + 1u64 }
+            let lo = b * tall
+            while due % 2u32 == 1u32 { due = due / 2u32; b = b + 1u64 }
+            let hi = std.num.min(b * tall, height)
+            if lo < hi && tile(s, width, height, x0, wide, lo, hi, mut room, mut out, mut box[..]) { many = note(mut boxes, many, tiles(width), box[..]) }
         }
         n = n + 1u64
     }
     many.to_u32()
 }
 
-/// The pool under one tile: like the film, from below.
+/// The pool under one tile: like the film, from below. Deep it heaves; thin it gathers in puddles with round ends.
 @overflow(wrap)
-priv fn pool(s: [f32], width: u64, height: u64, x0: u64, across: u64, mut room: [f32]) {
+priv fn pool(s: [f32], height: u64, from: u64, end: u64, x0: u64, across: u64, mut room: [f32]) {
+    let h = height.to_f32()
+    let y = std.num.max(from.to_f32(), h - s[11] * 4.0f32 - 4.0f32).to_u64()
+    if y >= end { return }
     let deep = [0.0f32; 80]
     let ring = s[28] * 70.0f32
     let tall = 1.6f32 * std.num.max(0.0f32, 1.0f32 - s[28] / 0.9f32)
+    let thin = std.f32.clamp((7.0f32 - s[11]) / 2.5f32, 0.0f32, 1.0f32)
     for j in 0u64..across {
         let fx = (x0 + j).to_f32() - 7.5f32
-        let here = s[11] * (1.0f32 + 0.16f32 * std.f32.sin(fx * 0.045f32 + s[16] * 0.5f32) + 0.10f32 * std.f32.sin(fx * 0.111f32 - s[16] * 0.37f32))
+        let here = 1.0f32 + 0.16f32 * std.f32.sin(fx * 0.045f32 + s[16] * 0.5f32) + 0.10f32 * std.f32.sin(fx * 0.111f32 - s[16] * 0.37f32)
+        if thin > 0.0f32 {
+            let n = 0.50f32 + 0.66f32 * std.f32.sin(fx * 0.083f32 + s[0] + 1.7f32 * std.f32.sin(fx * 0.027f32 + s[0] * 0.7f32))
+            let puddle = (1.10f32 + 0.25f32 * std.f32.sin(fx * 0.031f32 + s[0])) * std.f32.sqrt(std.num.max(0.0f32, n))
+            here = here + (puddle - here) * thin
+        }
+        here = here * s[11]
         if tall > 0.0f32 { here = here + tall * bump((std.f32.abs(fx - s[27]) - ring) / 7.0f32) }
         deep[j] = here
     }
-    let h = height.to_f32()
-    let y = std.num.max(0.0f32, h - s[11] * 4.0f32 - 4.0f32).to_u64()
-    while y < height {
+    while y < end {
         let part = all(1.0f32 / (h - y.to_f32()))
         let row = (y + 1u64) * across
         let x: u64 = 0u64
@@ -626,10 +674,12 @@ const PARTS: [f32; 270] = [
 
 /// The heart: every part a tube round or swelling, the foremost seen; then the blood that runs from its wound.
 @overflow(wrap)
-priv fn heart(s: [f32], width: u64, height: u64, x0: u64, across: u64, steps: simd<f32, 8>, mut room: [f32], half: u64) {
+priv fn heart(s: [f32], width: u64, from_row: u64, to_row: u64, x0: u64, across: u64, steps: simd<f32, 8>, mut room: [f32], half: u64) {
     let size = s[4]
     let zero = all(0.0f32)
     let one = all(1.0f32)
+    let rows = from_row.to_f32()
+    let rows_end = to_row.to_f32()
     let squeeze = s[18] * (0.085f32 + 0.05f32 * s[19])
     let first_cell: u64 = if x0 == 0u64 { 8u64 } else { 0u64 }
     let last_cell = std.num.min(across, width + 8u64 - x0)
@@ -666,13 +716,15 @@ priv fn heart(s: [f32], width: u64, height: u64, x0: u64, across: u64, steps: si
         by = s[3] + by * size
         let r = std.num.max(ra, rb)
         let lift = p[6] * size + 24.0f32
-        let top = std.f32.clamp(std.num.min(ay, by) - r - 1.0f32, 0.0f32, height.to_f32()).to_u64()
-        let end = std.f32.clamp(std.num.max(ay, by) + r + 2.0f32, 0.0f32, height.to_f32()).to_u64()
+        let top = std.f32.clamp(std.num.min(ay, by) - r - 1.0f32, rows, rows_end).to_u64()
+        let end = std.f32.clamp(std.num.max(ay, by) + r + 2.0f32, rows, rows_end).to_u64()
         let low = std.num.min(ax, bx) - r
         let high = std.num.max(ax, bx) + r
         let dx = bx - ax
         let dy = by - ay
-        let over = 1.0f32 / std.num.max(dx * dx + dy * dy, 0.01f32)
+        // Spheres one after the other, and what wraps them: no edge where the round ends begin.
+        let more = rb - ra
+        let over = 1.0f32 / std.num.max(dx * dx + dy * dy - more * more, 0.01f32)
         let y = if thin { end } else { top }
         // Only the cells it can reach.
         let begin = std.num.max(first_cell, std.f32.clamp(low + 7.0f32 - x0.to_f32(), 0.0f32, 4096.0f32).to_u64() / 8u64 * 8u64)
@@ -684,16 +736,25 @@ priv fn heart(s: [f32], width: u64, height: u64, x0: u64, across: u64, steps: si
                 let from = (x0 + x).to_f32() - 8.0f32
                 if from + 8.0f32 >= low && from <= high {
                     let px = all(from + 0.5f32 - ax) + steps
-                    let t = std.simd.f32x8.min(std.simd.f32x8.max((px * all(dx) + all(py * dy)) * all(over), zero), one)
+                    let t = std.simd.f32x8.min(std.simd.f32x8.max((px * all(dx) + all(py * dy + ra * more)) * all(over), zero), one)
                     let qx = px - t * all(dx)
                     let qy = all(py) - t * all(dy)
-                    let rad = all(ra) + t * all(rb - ra)
+                    let rad = all(ra) + t * all(more)
                     let in2 = rad * rad - qx * qx - qy * qy
                     let i = half + (y + 1u64) * across + x
                     let was = at(room, i)
                     let kind = kinds(was) * all(64.0f32)
                     let z = all(lift) + std.simd.f32x8.sqrt(std.simd.f32x8.max(in2, zero))
                     let front = z > was - kind
+                    if n == 21u64 {
+                        // The two ventricles are one muscle: no crease between them.
+                        let soft = 0.10f32 * size
+                        let u = std.simd.f32x8.max(zero, all(soft) - std.simd.f32x8.abs(z - was + kind)) * all(1.0f32 / soft)
+                        let swell = u * u * all(soft * 0.25f32)
+                        let both = kind == all(64.0f32)
+                        z = std.simd.f32x8.select(both, std.simd.f32x8.max(z, was - kind) + swell, z)
+                        front = front | both
+                    }
                     if n >= 22u64 {
                         // These lie on the muscle, wherever it is.
                         z = was - kind + std.simd.f32x8.sqrt(std.simd.f32x8.max(in2, zero)) * all(1.3f32)
@@ -711,8 +772,8 @@ priv fn heart(s: [f32], width: u64, height: u64, x0: u64, across: u64, steps: si
 
     // The wound, and what comes out of it at each beat.
     let run = std.num.min(1.0f32, s[17] * 1.7f32)
-    let y = std.f32.clamp(s[3] - 0.02f32 * size, 0.0f32, height.to_f32()).to_u64()
-    let end = std.f32.clamp(s[3] + 0.62f32 * size, 0.0f32, height.to_f32()).to_u64()
+    let y = std.f32.clamp(s[3] - 0.02f32 * size, rows, rows_end).to_u64()
+    let end = std.f32.clamp(s[3] + 0.62f32 * size, rows, rows_end).to_u64()
     while y < end {
         let v = (y.to_f32() + 0.5f32 - s[3]) / size
         let way = (v + 0.02f32) / 0.64f32
@@ -724,10 +785,10 @@ priv fn heart(s: [f32], width: u64, height: u64, x0: u64, across: u64, steps: si
             if way >= begin && way <= stop && (j == 0u64 || size >= 44.0f32) {
                 let u = if j == 0u64 { 0.02f32 + 0.25f32 * way + 0.02f32 * std.f32.sin(v * 21.0f32) } else if j == 1u64 { -0.05f32 + 0.10f32 * way + 0.02f32 * std.f32.sin(v * 25.0f32 + 2.0f32) } else { 0.12f32 + 0.32f32 * way + 0.015f32 * std.f32.sin(v * 27.0f32) }
                 let head = begin + (stop - begin) * run
-                let thick = size * (0.026f32 + 0.028f32 * bump((way - head) / 0.16f32) + (if j == 0u64 { 0.026f32 * bump(way / 0.09f32) } else { 0.0f32 }) + 0.016f32 * bump((way - stop) / 0.07f32))
+                let thick = size * (0.026f32 + 0.028f32 * bump((way - head) / 0.16f32) + (if j == 0u64 { 0.026f32 * bump(way / 0.09f32) } else { 0.0f32 }) + 0.012f32 * bump((way - stop + 0.05f32) / 0.09f32))
                 // The two on the sides end round.
-                if j > 0u64 && way > stop - 0.05f32 {
-                    let over = (way - stop + 0.05f32) / 0.05f32
+                if j > 0u64 && way > stop - 0.08f32 {
+                    let over = (way - stop + 0.08f32) / 0.08f32
                     thick = thick * std.f32.sqrt(std.num.max(0.0f32, 1.0f32 - over * over))
                 }
                 thick = std.num.max(thick, 0.3f32)
@@ -805,12 +866,12 @@ priv fn shades(tone: simd<f32, 8>, a: u32, b: u32, c: u32, d: u32, e: u32, f: u3
 /// A drop, round below and drawn out to a point above.
 @inline(always)
 @overflow(wrap)
-priv fn drop(d: [f32], width: u64, height: u64, x0: u64, across: u64, steps: simd<f32, 8>, mut room: [f32]) {
+priv fn drop(d: [f32], width: u64, from_row: u64, to_row: u64, x0: u64, across: u64, steps: simd<f32, 8>, mut room: [f32]) {
     let r = d[4]
     let tail = std.num.max(d[6], 0.1f32)
     let reach = r * 3.0f32 + 1.0f32
-    let top = std.f32.clamp(d[1] - tail - 1.0f32, 0.0f32, height.to_f32()).to_u64()
-    let end = std.f32.clamp(d[1] + reach + 1.0f32, 0.0f32, height.to_f32()).to_u64()
+    let top = std.f32.clamp(d[1] - tail - r - 1.0f32, from_row.to_f32(), to_row.to_f32()).to_u64()
+    let end = std.f32.clamp(d[1] + reach + 1.0f32, from_row.to_f32(), to_row.to_f32()).to_u64()
     let from = std.f32.clamp(d[0] - reach, 0.0f32, width.to_f32()).to_u64() / 8u64 * 8u64
     let to = std.num.min(std.f32.clamp(d[0] + reach + 1.0f32, 0.0f32, width.to_f32()).to_u64(), x0 + across - 8u64)
     if x0 >= 8u64 { from = std.num.max(from, x0 - 8u64) }
