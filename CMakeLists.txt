@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.26)
 
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(EstrattoreStrumentale VERSION 1.1.0 LANGUAGES C CXX)
+project(EstrattoreStrumentale VERSION 1.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -54,7 +54,7 @@ function(es_configure target)
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
     if (MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8)
-        # FFT e sangue dell'interfaccia in Blood gia' compilati: sorgente e ricostruisci.ps1 in ThirdParty/blood
+        # FFT in Blood gia' compilata: sorgente e ricostruisci.ps1 in ThirdParty/blood
         target_link_libraries(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/blood/suono.lib" synchronization)
         target_link_options(${target} PRIVATE /NOIMPLIB /NOEXP)   # la .lib esporta suono_otto: niente file in piu' accanto all'exe
     endif()

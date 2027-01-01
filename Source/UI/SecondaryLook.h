@@ -173,7 +173,6 @@ public:
     void drawPopupMenuBackground (juce::Graphics& g, int w, int h) override
     {
         g.fillAll (findColour (juce::PopupMenu::backgroundColourId));
-        Sangue::dried (g, { 0.0f, 0.0f, (float) w, (float) h }, 1.8f, 0.0f, 0.9f, 2.6f);   // solo nel margine: le voci restano pulite
         if (! systemRounds()) { g.setColour (Dlg::hairline (0.16f)); g.drawRect (0, 0, w, h); }
     }
     void drawPopupMenuBackgroundWithOptions (juce::Graphics& g, int w, int h, const juce::PopupMenu::Options&) override { drawPopupMenuBackground (g, w, h); }
@@ -352,7 +351,6 @@ public:
         {
             g.setColour (Dlg::bg);       g.fillRect (footer);
             g.setColour (Dlg::hairline()); g.fillRect (footer.withHeight (1));
-            Sangue::dried (g, r.toFloat(), 3.4f, systemRounds() ? 8.0f : 0.0f, 0.95f, 4.5f);   // sotto titolo e pulsanti
         }
         if (systemRounds()) DarkTitleBar::roundPopup (a);
         else { g.setColour (a.findColour (AlertWindow::outlineColourId)); g.drawRect (r); }

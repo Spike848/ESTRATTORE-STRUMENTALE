@@ -105,17 +105,6 @@ public:
             {
                 g.setGradientFill (ColourGradient (Palette::fireRed, track.getX(), 0.0f, Palette::fireOrange, track.getRight(), 0.0f, false));
                 g.fillRoundedRectangle (fill, 2.5f);
-                if (job.progress.fraction > 0.0)
-                {
-                    for (float x = track.getX() + 9.0f; x < fill.getRight() - 6.0f; x += 23.0f)   // cola sotto la barra, a passi non tutti uguali
-                    {
-                        const float k = 0.5f + 0.5f * std::sin (x * 1.7f), w = 1.6f + 1.2f * k;
-                        g.fillRoundedRectangle (x + 9.0f * k, track.getCentreY(), w, 4.0f + 3.5f * k, w * 0.5f);
-                    }
-                    g.fillEllipse (Rectangle<float> (9.0f, 9.0f).withCentre ({ fill.getRight() - 2.0f, track.getCentreY() }));
-                    g.setColour (Sangue::bone.withAlpha (0.85f));
-                    g.fillEllipse (Rectangle<float> (2.4f, 2.4f).withCentre ({ fill.getRight() - 3.4f, track.getCentreY() - 1.6f }));
-                }
             }
         }
     }
@@ -219,7 +208,9 @@ public:
         }
         if (rows.isEmpty())
         {
-            paintEmpty (g, "Nessuna canzone in coda.\nAggiungine una: la separazione parte da sola.", viewport.getBounds());
+            g.setColour (Palette::textDim);
+            g.setFont (font (14.0f));
+            g.drawFittedText ("Nessuna canzone in coda.\nAggiungine una: la separazione parte da sola.", viewport.getBounds().reduced (16, 4), Justification::centred, 3, 1.0f);
         }
     }
     void resized() override
@@ -319,7 +310,9 @@ public:
         }
         if (entries.empty())
         {
-            paintEmpty (g, utf8 ("La libreria è vuota.\nQui trovi le canzoni già separate."), list.getBounds());
+            g.setColour (Palette::textDim);
+            g.setFont (font (14.0f));
+            g.drawFittedText (utf8 ("La libreria è vuota.\nQui trovi le canzoni già separate."), list.getBounds().reduced (16, 4), Justification::centred, 3, 1.0f);
         }
     }
     void resized() override
@@ -470,7 +463,7 @@ public:
         if (! isTimerRunning()) startTimerHz (60);
         if (onPlayStateChanged) onPlayStateChanged();
     }
-    void showLevels (float l, float r) { meter.setLevels (l, r); Sangue::pulse() = Sangue::fromPeak (jmax (l, r)); stopTimer(); }   // schermate dimostrative
+    void showLevels (float l, float r) { meter.setLevels (l, r); stopTimer(); }   // schermate dimostrative
 
     void paint (Graphics& g) override
     {
@@ -563,13 +556,12 @@ private:
     {
         const auto [l, r] = player.takeLevels();
         const bool lit = meter.setLevels (l, r);
-        Sangue::pulse() = lit ? jmax (Sangue::fromPeak (jmax (l, r)), Sangue::pulse() * 0.93f) : 0.0f;   // i cuori sentono la musica
         wave.refreshPlayhead();
         refreshTime();
         if (player.isPlaying() != wasPlaying) refreshTransport();   // fine del brano o uscita audio staccata
         const auto p = player.peaks (player.stem());
         const bool drawing = p != nullptr && p->ready.load() < (int) p->values.size() && player.state() == StemPlayer::State::ready;
-        if (! player.isPlaying() && ! lit && ! drawing) { Sangue::pulse() = 0.0f; stopTimer(); }
+        if (! player.isPlaying() && ! lit && ! drawing) stopTimer();
     }
 
     StemPlayer& player;

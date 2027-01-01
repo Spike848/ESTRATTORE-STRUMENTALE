@@ -1,7 +1,6 @@
 #pragma once
 #include "../Core/Types.h"
 #include "LookAndFeel.h"
-#include "Sangue.h"
 #include "SecondaryLook.h"
 #include "StemPlayer.h"
 
@@ -86,23 +85,6 @@ inline void caption (Graphics& g, const String& text, Rectangle<int> r)
     g.drawText (text, r, Justification::centredLeft, true);
 }
 
-/** Un riquadro senza niente dentro: il cuore fermo e quasi spento, e sotto la frase. */
-inline void paintEmpty (Graphics& g, const String& text, Rectangle<int> area)
-{
-    if (area.getHeight() > 170)
-    {
-        auto box = area.withSizeKeepingCentre (area.getWidth(), 150);
-        const auto at = box.removeFromTop (98).toFloat();
-        g.beginTransparencyLayer (0.55f);
-        Sangue::heart (g, { at.getCentreX(), at.getY() + 52.0f }, 64.0f, 0.0f, 0.0f);
-        g.endTransparencyLayer();
-        area = box;
-    }
-    g.setColour (Palette::textDim);
-    g.setFont (font (14.0f));
-    g.drawFittedText (text, area.reduced (16, 4), Justification::centred, 3, 1.0f);
-}
-
 //==============================================================================
 /** Gruppo di scelte affiancate, come i modi dell'analizzatore di BACKQUALIZER: quella attiva e' viola. */
 class SegmentBar : public Component
@@ -176,7 +158,7 @@ private:
             const bool on = getToggleState();
             if (on || ((over || down) && isEnabled()))
             {
-                g.setColour (on ? Sangue::deep.withMultipliedBrightness (isEnabled() ? 1.0f : 0.6f) : Colours::white.withAlpha (0.08f));
+                g.setColour (on ? juce::Colour (0xff94142b).withMultipliedBrightness (isEnabled() ? 1.0f : 0.6f) : Colours::white.withAlpha (0.08f));
                 g.fillRoundedRectangle (r, Ui::controlRadius - 2.0f);
             }
             g.setColour ((on ? Palette::text : Palette::textDim.brighter (0.2f)).withMultipliedAlpha (isEnabled() ? 1.0f : 0.45f));
@@ -241,33 +223,24 @@ class DropZone : public Button
 {
 public:
     DropZone() : Button ("Aggiungi canzoni") { setMouseCursor (MouseCursor::PointingHandCursor); }
-    void setHighlighted (bool h) { if (h != highlighted) { highlighted = h; vein.excite (h ? 1.0f : base); if (h) vein.splash (heart(), 14, 130.0f); repaint(); } }
-    void excite (float amount) { base = amount; if (! highlighted) vein.excite (amount); }
-    void resized() override
-    {
-        const float size = heartSize();
-        // quadretti da due punti: un quarto del lavoro; il cuore e' abbastanza grande da restare nitido. Nella finestra bassa da uno
-        vein.set (getLocalBounds(), { .film = 3.0f + size * 0.07f, .drops = 1.0f + size * 0.02f, .heart = heart(), .size = size, .pool = 2.0f + size * 0.07f,
-                                      .cell = hinted() ? 2.0f : 1.0f, .corner = Ui::panelRadius });
-        under.clear();
-        above.clear();
-    }
+    void setHighlighted (bool h) { if (h != highlighted) { highlighted = h; repaint(); } }
 
-    /** Sotto il pannello, in mezzo il sangue, sopra bordo e testo: solo il sangue cambia a ogni fotogramma. */
     void paintButton (Graphics& g, bool over, bool down) override
-    {
-        const auto all = getLocalBounds();
-        under.draw (g, all, {}, [this] (Graphics& ig) { Ui::drawPanel (ig, getLocalBounds().toFloat().reduced (0.5f), Colour (0xe61a1617), Colour (0xe60e0c0d), false); });
-        vein.paint (g);
-        const int look = (over ? 1 : 0) | (down ? 2 : 0) | (highlighted ? 4 : 0) | (hasKeyboardFocus (false) ? 8 : 0);
-        above.draw (g, all, String (look), [&] (Graphics& ig) { paintAbove (ig, over, down); });
-    }
-
-private:
-    void paintAbove (Graphics& g, bool over, bool down)
     {
         const auto r = getLocalBounds().toFloat().reduced (0.5f);
         const bool hot = over || highlighted;
+        Ui::drawPanel (g, r, Colour (0xe61a1617), Colour (0xe60e0c0d));
+        if (r.getHeight() > 100.0f)
+        {
+            static const Image logo = ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
+            Graphics::ScopedSaveState ss (g);
+            Path clip;
+            clip.addRoundedRectangle (r, Ui::panelRadius);
+            g.reduceClipRegion (clip);
+            g.setOpacity (0.07f);
+            g.drawImage (logo, r.withSizeKeepingCentre (r.getWidth(), r.getHeight() * 1.9f), RectanglePlacement::centred);
+            g.setOpacity (1.0f);
+        }
         if (hot)
         {
             g.setColour (Palette::fireOrange.withAlpha (highlighted ? 0.18f : down ? 0.14f : 0.07f));
@@ -281,32 +254,38 @@ private:
         g.fillPath (dashed);
 
         const String title = highlighted ? String ("Lascia qui: parte subito") : String ("Trascina qui le tue canzoni");
-        const float left = heart().x + heartSize() * 0.55f + (hinted() ? 20.0f : 10.0f);
-        auto box = r.withTrimmedLeft (left).withSizeKeepingCentre (r.getWidth() - left, hinted() ? 46.0f : 24.0f);
-        g.setColour (Palette::text);
-        g.setFont (font (hinted() ? 19.0f : 15.0f, true));
-        g.drawText (title, box.removeFromTop (hinted() ? 27.0f : 24.0f), Justification::centredLeft, true);
-        if (hinted())
+        const String hint = "oppure fai clic per sceglierle: WAV, MP3, FLAC, M4A, OGG e altri formati";
+        const bool compact = r.getHeight() < 104.0f;
+        if (compact)
         {
-            g.setColour (Palette::text.withAlpha (0.80f));   // piu' chiara del solito: dietro cadono le gocce
+            const float tw = widthOf (font (15.0f, true), title), x = r.getCentreX() - (tw + 38.0f) * 0.5f;
+            const auto line = r.withX (x).withWidth (tw + 42.0f);
+            disc (g, Rectangle<float> (28.0f, 28.0f).withCentre ({ line.getX() + 14.0f, line.getCentreY() }), hot);
+            g.setColour (Palette::text);
+            g.setFont (font (15.0f, true));
+            g.drawText (title, line.withTrimmedLeft (38.0f), Justification::centredLeft, false);
+        }
+        else
+        {
+            auto box = r.withSizeKeepingCentre (r.getWidth() - 40.0f, 96.0f);
+            disc (g, box.removeFromTop (44.0f).withSizeKeepingCentre (44.0f, 44.0f), hot);
+            box.removeFromTop (8.0f);
+            g.setColour (Palette::text);
+            g.setFont (font (17.0f, true));
+            g.drawText (title, box.removeFromTop (23.0f), Justification::centred, true);
+            g.setColour (Palette::textDim);
             g.setFont (font (13.0f));
-            g.drawText (hintText, box.withTrimmedRight (16.0f), Justification::centredLeft, true);
+            g.drawText (hint, box, Justification::centred, true);
         }
         if (hasKeyboardFocus (false)) StudioLookAndFeel::drawFocusRing (g, getLocalBounds().toFloat(), Ui::panelRadius);
     }
 
-    Sangue::Vita vein { *this };
-    Sangue::Ready under, above;
-    float base = 0.0f;
-    static constexpr const char* hintText = "oppure fai clic per sceglierle: WAV, MP3, FLAC, M4A, OGG e altri formati";
-    bool hinted() const { return getHeight() > 90 && (float) getWidth() > widthOf (font (13.0f), hintText) + 170.0f; }   // c'e' posto per la seconda riga, accanto al cuore
-    float heartSize() const { return jlimit (30.0f, 112.0f, (float) getHeight() * (hinted() ? 0.64f : 0.56f)); }
-    /** A sinistra della scritta: insieme stanno in mezzo. */
-    Point<float> heart() const
+private:
+    static void disc (Graphics& g, Rectangle<float> r, bool hot)
     {
-        const float w = (float) getWidth(), h = (float) getHeight(), size = heartSize();
-        const float text = hinted() ? widthOf (font (13.0f), hintText) : widthOf (font (15.0f, true), "Trascina qui le tue canzoni");
-        return { jmax (20.0f + size * 0.5f, (w - text - size - 20.0f) * 0.5f + size * 0.5f), h * 0.5f + size * 0.10f };
+        g.setColour (hot ? Palette::fireOrange : Palette::fireOrange.withAlpha (0.16f));
+        g.fillEllipse (r);
+        Ui::drawIcon (g, "note", r.reduced (r.getWidth() * 0.27f), hot ? Colours::black : Palette::fireOrange);
     }
     bool highlighted = false;
 };
@@ -344,8 +323,8 @@ public:
         for (int i = 0; i < count; ++i)
         {
             const float t = (float) i / (float) jmax (1, count - 1);
-            const auto c = t < 0.75f ? Sangue::deep.interpolatedWith (Sangue::blood, t / 0.75f)
-                                     : Sangue::kick.interpolatedWith (Sangue::bone, (t - 0.75f) / 0.25f);
+            const auto c = t < 0.75f ? juce::Colour (0xff94142b).interpolatedWith (juce::Colour (0xffdc1f3a), t / 0.75f)
+                                     : juce::Colour (0xffff5a6e).interpolatedWith (juce::Colour (0xfffff3ec), (t - 0.75f) / 0.25f);
             const int y = all.getBottom() - (i + 1) * step + 1;
             for (int ch = 0; ch < 2; ++ch)
             {
@@ -419,21 +398,6 @@ public:
         if (state != StemPlayer::State::ready)
         {
             const bool failed = state == StemPlayer::State::failed;
-            if (r.getHeight() > 80.0f)   // niente da ascoltare: il tracciato e' quasi piatto
-            {
-                const float y = r.getY() + r.getHeight() * 0.74f, k = jmin (24.0f, r.getHeight() * 0.17f);
-                Path p;
-                p.startNewSubPath (r.getX() + 14.0f, y);
-                for (float c : { 0.2f, 0.8f })
-                {
-                    const float x = r.getX() + r.getWidth() * c;
-                    for (auto [dx, dy] : { std::pair { -34.0f, 0.0f }, { -27.0f, -0.18f }, { -20.0f, 0.0f }, { -9.0f, 0.0f }, { -6.0f, 0.2f }, { 0.0f, -1.0f }, { 6.0f, 0.55f }, { 10.0f, 0.0f }, { 22.0f, 0.0f }, { 30.0f, -0.28f }, { 39.0f, 0.0f } })
-                        p.lineTo (x + dx, y + dy * k);
-                }
-                p.lineTo (r.getRight() - 14.0f, y);
-                g.setColour (failed ? Palette::mute.withAlpha (0.35f) : Sangue::deep.withAlpha (0.9f));
-                g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
-            }
             g.setColour (failed ? Palette::mute.brighter (0.3f) : Palette::textDim);
             g.setFont (font (14.0f));
             g.drawFittedText (failed ? player.error() : state == StemPlayer::State::loading ? String ("Apro le tracce...")

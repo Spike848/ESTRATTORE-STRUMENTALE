@@ -28,8 +28,6 @@
   <img src="assets/gif/separazione.gif" alt="Una canzone trascinata nella finestra viene separata, poi si ascoltano originale, voce e strumentale" width="100%">
 </p>
 
-Dalla 1.1.0 è nero e sangue: il cuore batte con la musica e mentre separa. Sta fermo quando non fai niente, o se hai spento le animazioni di Windows.
-
 ## Senti subito la differenza
 
 <p align="center">
