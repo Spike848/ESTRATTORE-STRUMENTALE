@@ -208,7 +208,7 @@ public:
 
     void resized() override
     {
-        vein.set ({ 0, 0, getWidth(), toolbarHeight - 1 }, { .film = 5.0f, .drops = 0.9f, .heart = { 23.0f, 22.0f }, .size = 30.0f, .floor = (float) toolbarHeight - 1.0f, .cell = 1.0f });
+        vein.set ({ 0, 0, getWidth(), toolbarHeight - 1 }, { .film = 7.0f, .drops = 1.8f, .heart = { 23.0f, 23.0f }, .size = 31.0f, .floor = (float) toolbarHeight - 1.0f, .cell = 1.0f });
         auto r = getLocalBounds();
         auto top = r.removeFromTop (toolbarHeight).reduced (margin, 6);
         closeButton.setBounds (top.removeFromRight (44));

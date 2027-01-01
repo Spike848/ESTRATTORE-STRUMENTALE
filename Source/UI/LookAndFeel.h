@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "Sangue.h"
 
 // Tema "sangue": nero quasi pieno, rosso sangue, osso. I nomi vecchi (fire*, violet) restano per non toccare ogni riga.
 namespace Palette
@@ -50,10 +51,11 @@ namespace Ui
     inline juce::Colour controlFill()                            { return juce::Colour (0xff252222); }
 
     /** Pannello a riposo: superficie scura e bordo sottile neutro (l'alone resta alle cose attive). */
-    inline void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour top = juce::Colour (0xf01c1919), juce::Colour bottom = juce::Colour (0xf0110f0f))
+    inline void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour top = juce::Colour (0xf01c1919), juce::Colour bottom = juce::Colour (0xf0110f0f), bool wet = true)
     {
         g.setGradientFill (juce::ColourGradient (top, 0.0f, r.getY(), bottom, 0.0f, r.getBottom(), false));
         g.fillRoundedRectangle (r, panelRadius);
+        if (wet) Sangue::dried (g, r, 5.2f, panelRadius, 0.95f, 4.2f);
         g.setColour (hairline());
         g.drawRoundedRectangle (r.reduced (0.5f), panelRadius, 1.0f);
     }

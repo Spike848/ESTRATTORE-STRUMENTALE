@@ -229,7 +229,7 @@ public:
     void resized() override
     {
         const bool roomy = getHeight() > 100;
-        vein.set (roomy ? getLocalBounds() : Rectangle<int>(), { .film = 11.0f, .drops = 1.6f, .heart = heart(), .size = 56.0f, .corner = Ui::panelRadius });
+        vein.set (roomy ? getLocalBounds() : Rectangle<int>(), { .film = 9.0f, .drops = 3.0f, .heart = heart(), .size = 62.0f, .pool = 8.0f, .cell = 1.0f, .corner = Ui::panelRadius });
         under.clear();
         above.clear();
     }
@@ -238,7 +238,7 @@ public:
     void paintButton (Graphics& g, bool over, bool down) override
     {
         const auto all = getLocalBounds();
-        under.draw (g, all, {}, [this] (Graphics& ig) { Ui::drawPanel (ig, getLocalBounds().toFloat().reduced (0.5f), Colour (0xe61a1617), Colour (0xe60e0c0d)); });
+        under.draw (g, all, {}, [this] (Graphics& ig) { Ui::drawPanel (ig, getLocalBounds().toFloat().reduced (0.5f), Colour (0xe61a1617), Colour (0xe60e0c0d), false); });
         vein.paint (g);
         const int look = (over ? 1 : 0) | (down ? 2 : 0) | (highlighted ? 4 : 0) | (hasKeyboardFocus (false) ? 8 : 0);
         above.draw (g, all, String (look), [&] (Graphics& ig) { paintAbove (ig, over, down); });
@@ -275,8 +275,8 @@ private:
         }
         else
         {
-            auto box = r.withSizeKeepingCentre (r.getWidth() - 40.0f, 96.0f);
-            box.removeFromTop (44.0f);   // qui batte il cuore
+            auto box = r.withSizeKeepingCentre (r.getWidth() - 40.0f, 106.0f).translated (0.0f, 9.0f);
+            box.removeFromTop (54.0f);   // qui batte il cuore
             box.removeFromTop (8.0f);
             g.setColour (Palette::text);
             g.setFont (font (17.0f, true));
@@ -291,7 +291,7 @@ private:
     Sangue::Vita vein { *this };
     Sangue::Ready under, above;
     float base = 0.0f;
-    Point<float> heart() const { return { (float) getWidth() * 0.5f, (float) getHeight() * 0.5f - 26.0f }; }
+    Point<float> heart() const { return { (float) getWidth() * 0.5f, (float) getHeight() * 0.5f - 18.0f }; }
     static void disc (Graphics& g, Rectangle<float> r, bool hot)
     {
         g.setColour (hot ? Palette::fireOrange : Palette::fireOrange.withAlpha (0.16f));

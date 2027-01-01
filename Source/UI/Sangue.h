@@ -6,8 +6,8 @@
 #include <cstring>
 #include <vector>
 
-// Sangue vivo: uno strato di liquido che cola dal bordo alto, gocce, e un cuore che batte piu' forte e piu' in fretta
-// con l'audio. Il disegno e' in Blood (ThirdParty/blood/sangue): qui si decide quando muoverlo e dove metterlo.
+// Sangue vivo: uno strato di liquido che cola dal bordo alto, gocce, una pozza in fondo, e un cuore vero (ventricoli,
+// atri, aorta, vene) che sanguina e batte piu' forte e piu' in fretta con l'audio. Il disegno e' in Blood (ThirdParty/blood/sangue): qui si decide quando muoverlo e dove metterlo.
 // Lo stesso file sta in BACKQUALIZER, BACKSOUND ed ESTRATTORE STRUMENTALE.
 extern "C"
 {
@@ -58,16 +58,28 @@ namespace Sangue
         return on == 0;
     }
 
-    inline juce::Path heartPath (juce::Rectangle<float> r)
+    /** Le parti grandi del cuore visto da davanti, come in sangue.blood: da un punto a un altro, raggio ai due capi, quanto sta
+        avanti. In cuori, dal centro. Servono dove il cuore non lo dipinge Blood. */
+    struct Tube { float x0, y0, x1, y1, r0, r1, z; };
+    inline constexpr Tube tubes[] = {
+        { -0.07f, 0.08f, 0.22f, 0.43f, 0.310f, 0.130f, 0.02f },  { 0.11f, 0.04f, 0.29f, 0.47f, 0.270f, 0.100f, 0.00f },      // ventricoli
+        { -0.33f, -0.14f, -0.32f, 0.08f, 0.170f, 0.150f, 0.02f }, { 0.31f, -0.16f, 0.23f, -0.19f, 0.090f, 0.060f, 0.05f },    // atri
+        { -0.08f, -0.10f, -0.13f, -0.40f, 0.115f, 0.115f, 0.02f }, { -0.13f, -0.40f, -0.04f, -0.53f, 0.115f, 0.110f, 0.01f }, // aorta
+        { -0.04f, -0.53f, 0.18f, -0.48f, 0.110f, 0.095f, 0.00f }, { -0.13f, -0.52f, -0.19f, -0.80f, 0.056f, 0.050f, -0.03f },
+        { 0.00f, -0.58f, -0.01f, -0.84f, 0.046f, 0.040f, -0.04f }, { 0.10f, -0.55f, 0.15f, -0.80f, 0.048f, 0.042f, -0.05f },
+        { 0.02f, -0.04f, 0.15f, -0.33f, 0.125f, 0.105f, 0.10f },  { 0.17f, -0.33f, 0.42f, -0.43f, 0.085f, 0.070f, 0.02f },    // polmonare
+        { -0.32f, -0.16f, -0.31f, -0.66f, 0.095f, 0.085f, -0.02f }, { -0.30f, 0.10f, -0.31f, 0.45f, 0.085f, 0.080f, -0.10f } };  // vene cave
+
+    /** La sagoma del cuore, per i processori senza AVX2. */
+    inline juce::Path heartPath (juce::Point<float> centre, float size)
     {
         juce::Path p;
-        const auto P = [&] (float x, float y) { return juce::Point<float> (r.getX() + x * r.getWidth(), r.getY() + y * r.getHeight()); };
-        p.startNewSubPath (P (0.5f, 1.0f));
-        p.cubicTo (P (0.1f, 0.68f), P (0.0f, 0.48f), P (0.0f, 0.28f));
-        p.cubicTo (P (0.0f, -0.06f), P (0.42f, -0.08f), P (0.5f, 0.2f));
-        p.cubicTo (P (0.58f, -0.08f), P (1.0f, -0.06f), P (1.0f, 0.28f));
-        p.cubicTo (P (1.0f, 0.48f), P (0.9f, 0.68f), P (0.5f, 1.0f));
-        p.closeSubPath();
+        for (const auto& t : tubes)
+            for (int i = 0; i <= 8; ++i)
+            {
+                const float u = (float) i / 8.0f, r = (t.r0 + (t.r1 - t.r0) * u) * size;
+                p.addEllipse (juce::Rectangle<float> (2.0f * r, 2.0f * r).withCentre (centre + juce::Point<float> (t.x0 + (t.x1 - t.x0) * u, t.y0 + (t.y1 - t.y0) * u) * size));
+            }
         return p;
     }
 
@@ -145,7 +157,8 @@ namespace Sangue
             float film = 8.0f;          // spessore dello strato in alto (0 = niente)
             float drops = 1.0f;         // gocce al secondo a riposo
             juce::Point<float> heart;   // centro del cuore
-            float size = 0.0f;          // larghezza del cuore (0 = niente)
+            float size = 0.0f;          // larghezza del cuore (0 = niente): sale di 0.7 volte sopra il centro e scende di 0.5
+            float pool = 0.0f;          // quanto e' alta la pozza in fondo (0 = niente)
             float floor = 0.0f;         // dove le gocce si rompono (0 = escono sotto)
             float cell = 2.0f;          // lato di un quadretto
             float beats = 62.0f;        // battiti al minuto a riposo
@@ -188,7 +201,7 @@ namespace Sangue
             state[0] = 1.0f + (float) ((area.getWidth() * 31 + area.getHeight()) % 997);
             state[2] = look.heart.x * k; state[3] = look.heart.y * k; state[4] = look.size * k * 0.83f;
             state[5] = look.film * k;    state[6] = look.drops;       state[8] = -1.0f;
-            state[9] = look.floor * k;   state[10] = look.beats;
+            state[9] = look.floor * k;   state[10] = look.beats;      state[11] = look.pool * k;
             for (auto& p : pieces) p.old = true;
             settled = false;
             if (fresh) for (int i = 0; i < 150; ++i) step (1.0f / 30.0f);   // gia' bagnato quando appare
@@ -218,7 +231,8 @@ namespace Sangue
             {
                 g.setColour (blood);
                 if (look.film > 0.0f) g.fillRect (area.toFloat().withHeight (look.film * 0.5f));
-                if (look.size > 0.0f) g.fillPath (heartPath (juce::Rectangle<float> (look.size, look.size * 0.92f).withCentre (look.heart + area.getPosition().toFloat())));
+                if (look.size > 0.0f) g.fillPath (heartPath (look.heart + area.getPosition().toFloat(), look.size * 0.83f));
+                if (look.pool > 0.0f) g.fillRect (area.toFloat().removeFromBottom (look.pool));
                 return;
             }
             if (dirty) draw();
@@ -395,7 +409,7 @@ namespace Sangue
     /** Un cuore solo, disegnato subito: beat 0..1 dentro il battito, level 0..1 quanto suona. */
     inline void heart (juce::Graphics& g, juce::Point<float> centre, float size, float beat, float level)
     {
-        if (! able()) { g.setColour (blood); g.fillPath (heartPath (juce::Rectangle<float> (size, size * 0.92f).withCentre (centre))); return; }
+        if (! able()) { g.setColour (blood); g.fillPath (heartPath (centre, size * 0.83f)); return; }
         const float cell = juce::jmax (1.0f, size / 72.0f);
         const int n = ((int) (size * 1.5f / cell) + 7) / 8 * 8;
         static std::vector<float> state, room;   // solo message thread
@@ -417,7 +431,84 @@ namespace Sangue
         g.drawImageTransformed (img, juce::AffineTransform::scale (cell).translated (centre - juce::Point<float> ((float) n, (float) n) * (cell * 0.5f)));
     }
 
-    /** Fondo delle finestre: nero, un alone rosso in alto e la grana a puntini che sale dal basso. Si calcola una volta sola. */
+    /** Sangue fermo, gia' colato: una striscia dal bordo alto di r e una pozza sul fondo. Si dipinge una volta per misura e poi e'
+        solo un'immagine, quindi si puo' mettere su ogni pannello. */
+    inline void dried (juce::Graphics& g, juce::Rectangle<float> r, float film, float corner = 0.0f, float opacity = 0.85f, float pool = 0.0f)
+    {
+        const int w = juce::roundToInt (r.getWidth()), tall = juce::roundToInt (r.getHeight());
+        if (w < 24 || tall < 8 || ! able()) return;
+        const auto strip = [&] (bool top, float depth)
+        {
+            const int h = juce::jmin (tall, juce::roundToInt (depth * (top ? 6.5f : 2.0f)) + 2), n = (w + 7) / 8 * 8;
+            if (! g.clipRegionIntersects ((top ? r.withHeight ((float) h) : r.withTop (r.getBottom() - (float) h)).getSmallestIntegerContainer())) return;
+            // le ultime 48 strisce restano pronte: a ogni quadro si confrontano solo pochi numeri
+            struct Strip { int w = 0, h = 0; bool top = false; float depth = 0.0f, corner = 0.0f; juce::Image img; };
+            static std::array<Strip, 48> strips;   // solo message thread
+            static size_t oldest = 0;
+            const auto same = std::find_if (strips.begin(), strips.end(), [&] (const Strip& t) { return t.w == w && t.h == h && t.top == top && t.depth == depth && t.corner == corner; });
+            juce::Image img = same != strips.end() ? same->img : juce::Image();
+            if (! img.isValid())
+            {
+                static std::vector<float> state, room;   // solo message thread
+                static std::vector<uint32_t> cells;
+                state.assign ((size_t) sangue_stato ((uint64_t) n), 0.0f);
+                room.assign ((size_t) (2 * (n + 16) * (h + 2)), 0.0f);
+                cells.assign ((size_t) (n * h), 0u);
+                state[0] = 1.0f + (float) (w * 37 % 991);
+                state[8] = -1.0f;
+                state[28] = 9.0f;
+                (top ? state[5] : state[11]) = depth;
+                for (int i = 0; i < 60; ++i) sangue_passo (state.data(), state.size(), (uint64_t) n, (uint64_t) h, 0.1f);
+                sangue_dipingi (state.data(), state.size(), (uint64_t) n, (uint64_t) h, room.data(), room.size(), cells.data(), cells.size());
+                img = juce::Image (juce::Image::ARGB, w, h, true);
+                {
+                    juce::Image::BitmapData px (img, juce::Image::BitmapData::writeOnly);
+                    for (int y = 0; y < h; ++y)
+                    {
+                        const float d = corner - ((float) (top ? y : h - 1 - y) + 0.5f), in = d > 0.0f ? corner - std::sqrt (juce::jmax (0.0f, corner * corner - d * d)) : 0.0f;
+                        auto* line = reinterpret_cast<uint32_t*> (px.getLinePointer (y));
+                        for (int x = 0; x < w; ++x) line[x] = (float) x + 0.5f < in || (float) x + 0.5f > (float) w - in ? 0u : cells[(size_t) (y * n + x)];
+                    }
+                }
+                strips[oldest] = { w, h, top, depth, corner, img };
+                oldest = (oldest + 1) % strips.size();
+            }
+            juce::Graphics::ScopedSaveState ss (g);
+            g.setOpacity (opacity);
+            g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
+            g.drawImageTransformed (img, juce::AffineTransform::translation (std::round (r.getX()), top ? std::round (r.getY()) : std::round (r.getBottom()) - (float) h));
+        };
+        if (film > 0.0f) strip (true, film);
+        if (pool > 0.0f) strip (false, pool);
+    }
+
+    /** Schizzi e colature sul fondo: macchie sempre uguali per la stessa misura. */
+    inline void splatter (juce::Graphics& g, float w, float h)
+    {
+        juce::Random rnd ((juce::int64) 31 + (juce::int64) w);
+        for (int i = 0, n = juce::jlimit (4, 14, juce::roundToInt (w * h / 130000.0f)); i < n; ++i)
+        {
+            const juce::Point<float> c (rnd.nextFloat() * w, rnd.nextFloat() * h);
+            const float r = 7.0f + 15.0f * rnd.nextFloat();
+            juce::Path p;
+            p.addEllipse (juce::Rectangle<float> (2.0f * r, 1.8f * r).withCentre (c));
+            for (int k = 0; k < 22; ++k)
+            {
+                const float a = rnd.nextFloat() * juce::MathConstants<float>::twoPi, away = r * (0.8f + 2.2f * rnd.nextFloat() * rnd.nextFloat()), s = r * (0.36f - 0.10f * away / r) * (0.5f + rnd.nextFloat());
+                if (s > 0.4f) p.addEllipse (juce::Rectangle<float> (2.0f * s, 2.0f * s).withCentre (c + juce::Point<float> (std::cos (a), std::sin (a)) * away));
+            }
+            for (int k = 0; k < 3; ++k)   // quello che cola
+            {
+                const float x = c.x + (rnd.nextFloat() - 0.5f) * r * 1.3f, len = r * (1.5f + 4.0f * rnd.nextFloat()), t = 1.4f + 1.6f * rnd.nextFloat();
+                p.addRectangle (x - t * 0.5f, c.y, t, len);
+                p.addEllipse (juce::Rectangle<float> (t * 1.9f, t * 2.6f).withCentre ({ x, c.y + len }));
+            }
+            g.setColour ((i % 3 == 0 ? deep : clot).withAlpha (0.55f));
+            g.fillPath (p);
+        }
+    }
+
+    /** Fondo delle finestre: nero, un alone rosso in alto, la grana a puntini che sale dal basso, e schizzi. Si calcola una volta sola. */
     inline void backdrop (juce::Graphics& g, float w, float h)
     {
         using namespace juce;
@@ -439,6 +530,7 @@ namespace Sangue
         }
         g.setColour (clot.withAlpha (0.75f));
         g.fillRectList (dots);
+        splatter (g, w, h);
         g.setColour (blood.withAlpha (0.45f));
         g.drawRect (0.0f, 0.0f, w, h, 1.0f);
     }

@@ -25,6 +25,7 @@ inline juce::Image render (int width, int height, float px, int toolbarHeight, i
     g.setColour (Ui::hairline (0.08f));
     g.fillRect (1.0f, (float) toolbarHeight - 1.0f, w - 2.0f, 1.0f);
     g.fillRect (1.0f, h - (float) statusBarHeight, w - 2.0f, 1.0f);
+    Sangue::dried (g, { 0.0f, 0.0f, w, h }, 0.0f, 0.0f, 0.95f, 6.0f);   // la pozza in fondo alla finestra
     return backdrop;
 }
 }
