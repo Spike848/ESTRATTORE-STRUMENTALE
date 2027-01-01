@@ -5,9 +5,9 @@
 <h1 align="center">ESTRATTORE STRUMENTALE</h1>
 
 <p align="center">
-  <a href="https://github.com/Spike848/ESTRATTORE-STRUMENTALE/releases/latest"><img src="https://img.shields.io/github/v/release/Spike848/ESTRATTORE-STRUMENTALE?style=flat-square&color=ff7a1a&label=versione" alt="versione"></a>
-  <a href="#inizia"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-8b5cf6?style=flat-square" alt="Windows 10 / 11"></a>
-  <img src="https://img.shields.io/badge/100%25-sul%20tuo%20PC-ff7a1a?style=flat-square" alt="tutto sul tuo PC">
+  <a href="https://github.com/Spike848/ESTRATTORE-STRUMENTALE/releases/latest"><img src="https://img.shields.io/github/v/release/Spike848/ESTRATTORE-STRUMENTALE?style=flat-square&color=d4122e&label=versione" alt="versione"></a>
+  <a href="#inizia"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-8a0f22?style=flat-square" alt="Windows 10 / 11"></a>
+  <img src="https://img.shields.io/badge/100%25-sul%20tuo%20PC-d4122e?style=flat-square" alt="tutto sul tuo PC">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licenza-AGPLv3-555555?style=flat-square" alt="licenza AGPLv3"></a>
 </p>
 
@@ -27,6 +27,8 @@
 <p align="center">
   <img src="assets/gif/separazione.gif" alt="Una canzone trascinata nella finestra viene separata, poi si ascoltano originale, voce e strumentale" width="100%">
 </p>
+
+Dalla 1.1.0 è nero e sangue: il cuore batte con la musica e mentre separa. Sta fermo quando non fai niente, o se hai spento le animazioni di Windows.
 
 ## Senti subito la differenza
 
@@ -97,7 +99,7 @@ L'app pronta è in `dist/`.
 
 ## Licenza e crediti
 
-Il codice è **GNU AGPLv3** ([LICENSE](LICENSE)). Usa [JUCE](https://juce.com), [ONNX Runtime](https://onnxruntime.ai), DirectML e [FFmpeg](https://ffmpeg.org). Stessa famiglia di [BACKQUALIZER](https://github.com/Spike848/BACKQUALIZER).
+Il codice è **GNU AGPLv3** ([LICENSE](LICENSE)). Usa [JUCE](https://juce.com), [ONNX Runtime](https://onnxruntime.ai), DirectML, [FFmpeg](https://ffmpeg.org) e parti della libreria del linguaggio [Blood](https://blood-lang.org). Stessa famiglia di [BACKQUALIZER](https://github.com/Spike848/BACKQUALIZER).
 
 I modelli sono opera dei loro autori e mantengono le loro condizioni: BS-RoFormer Leap Xe (pcunwa), Resurrection 2 (unwa), FT1 (anvuew, GPL-3.0),
 Mel-Band RoFormer Deux (becruily, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)), MDX-NET e DeEcho ([Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui)).
